@@ -7,8 +7,7 @@ $src = Join-Path (Split-Path -Parent $PSScriptRoot) 'src'
 . (Join-Path $src 'PrismLibrary.ps1')
 . (Join-Path $src 'PrismLibraryPicker.ps1')
 
-# Exercise the same script-scoped scanner callback used by the settings button,
-# inside ShowDialog's nested WPF dispatcher, without touching the installed library.
+# Exercise real discovery under ShowDialog, with enough I/O delay to interact during scans.
 $fixture = Join-Path $PSScriptRoot ('picker-' + [guid]::NewGuid().ToString('N'))
 $workshop = Join-Path $fixture 'steamapps/workshop/content/431960'
 $owner = [Windows.Window]::new()
@@ -17,6 +16,16 @@ $owner.Left = -24000
 $owner.Top = -24000
 $owner.ShowInTaskbar = $false
 $probe = @{ Error = ''; Checked = $false; FolderOpened = $false }
+function Wait-PickerRows($dialog) {
+    $clock = [Diagnostics.Stopwatch]::StartNew()
+    while ($dialog.FindName('Results').Items.Count -eq 0) {
+        if ($clock.ElapsedMilliseconds -gt 7000) { throw ('Scan did not finish: ' + $dialog.FindName('Status').Text) }
+        $frame = [Windows.Threading.DispatcherFrame]::new()
+        [void]$dialog.Dispatcher.BeginInvoke([Action]{ $frame.Continue = $false },[Windows.Threading.DispatcherPriority]::ApplicationIdle)
+        [Windows.Threading.Dispatcher]::PushFrame($frame)
+        Start-Sleep -Milliseconds 10
+    }
+}
 try {
     foreach ($id in '101','202','303') {
         $dir = [IO.Directory]::CreateDirectory((Join-Path $workshop $id)).FullName
@@ -25,13 +34,34 @@ try {
         [IO.File]::WriteAllText((Join-Path $dir 'project.json'), ($manifest | ConvertTo-Json))
         [IO.File]::WriteAllText((Join-Path $dir $manifest.file), 'inert fixture')
     }
+    $bridge = [Uri]::new($script:PrismLibraryBridge).AbsoluteUri | ConvertTo-Json -Compress
+    $script:PrismLibraryBridge = Join-Path $fixture 'delayed.mjs'
+    [IO.File]::WriteAllText($script:PrismLibraryBridge, "import {writeFileSync} from 'node:fs'; writeFileSync(new URL('./child-pid',import.meta.url),String(process.pid)); await new Promise(done => setTimeout(done,650)); await import($bridge);")
     $owner.Show()
+    $abort = [Action]{
+        $dialog = $owner.OwnedWindows | Select-Object -First 1
+        try {
+            $file = Join-Path $fixture 'child-pid'
+            $clock = [Diagnostics.Stopwatch]::StartNew()
+            while (-not [IO.File]::Exists($file) -and $clock.ElapsedMilliseconds -lt 4000) { Start-Sleep -Milliseconds 10 }
+            $probe.Child = [Diagnostics.Process]::GetProcessById([int][IO.File]::ReadAllText($file))
+            if ($dialog.FindName('Confirm').IsEnabled -or $dialog.FindName('Results').Items.Count) { throw 'A scan blocked the dispatcher or allowed a stale selection.' }
+            $dialog.FindName('Search').Text = 'still responsive'
+        } catch { $probe.Error = $_.Exception.Message }
+        finally { $dialog.Close() }
+    }
+    [void]$owner.Dispatcher.BeginInvoke($abort,[Windows.Threading.DispatcherPriority]::ApplicationIdle)
+    $cancelled = Select-PrismLibraryWallpaper -Owner $owner -InitialRoot $workshop
+    if ($probe.Error) { throw $probe.Error }
+    if ($cancelled -or -not $probe.Child.WaitForExit(2000) -or $probe.Child.ExitCode -eq 0) { throw 'Closing the picker did not cancel its running scanner.' }
+    $probe.Child.Dispose()
     $check = [Action]{
         $dialog = $owner.OwnedWindows | Select-Object -First 1
         try {
             $results = $dialog.FindName('Results')
             $search = $dialog.FindName('Search')
             $confirm = $dialog.FindName('Confirm')
+            Wait-PickerRows $dialog
             if ($results.Items.Count -ne 3) { throw ('Expected three rows: ' + $dialog.FindName('Status').Text) }
             if ($results.SelectedItem.Item.WorkshopId -ne '202') { throw 'The active project was not selected on opening.' }
             $closeFolder = [Action]{
@@ -48,9 +78,11 @@ try {
             }
             $results.SelectedIndex = 0
             $dialog.FindName('Refresh').RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Button]::ClickEvent))
+            Wait-PickerRows $dialog
             if ($results.SelectedItem.Item.WorkshopId -ne '101') { throw 'Rescan lost the selected project.' }
             $results.SelectedIndex = 1
             $dialog.FindName('Refresh').RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Button]::ClickEvent))
+            Wait-PickerRows $dialog
             if ($results.SelectedItem.Item.WorkshopId -ne '202') { throw 'Rescan reset a manual selection to the first row.' }
             $search.Text = 'missing'
             if ($results.Items.Count -or $confirm.IsEnabled) { throw 'Empty search left a stale selectable project.' }
@@ -61,6 +93,8 @@ try {
             $search.Text = '202'
             if ($results.SelectedItem.Item.WorkshopId -ne '202' -or -not $confirm.IsEnabled) { throw 'Search did not select the requested wallpaper.' }
             $dialog.FindName('Refresh').RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Button]::ClickEvent))
+            $dialog.FindName('Refresh').RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Button]::ClickEvent))
+            Wait-PickerRows $dialog
             if ($results.Items.Count -ne 1 -or $results.SelectedItem.Item.WorkshopId -ne '202') { throw 'Refresh lost the active search.' }
             $probe.Checked = $true
             $confirm.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Button]::ClickEvent))
@@ -68,10 +102,7 @@ try {
         finally { if ($dialog -and $dialog.IsVisible) { $dialog.Close() } }
     }
     [void]$owner.Dispatcher.BeginInvoke($check,[Windows.Threading.DispatcherPriority]::ApplicationIdle)
-    $picked = Select-PrismLibraryWallpaper -Owner $owner -InitialRoot $workshop -InitialProjectPath (Join-Path $workshop '202/project.json') -LoadItems {
-        param($root)
-        Get-PrismLibraryItems -WorkshopRoot $root
-    }
+    $picked = Select-PrismLibraryWallpaper -Owner $owner -InitialRoot $workshop -InitialProjectPath (Join-Path $workshop '202/project.json')
     if ($probe.Error) { throw $probe.Error }
     if (-not $probe.Checked -or $picked.Item.WorkshopId -ne '202' -or $picked.Root -ne $workshop) {
         throw 'Confirm did not return the selected project and library.'

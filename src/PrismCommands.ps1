@@ -24,7 +24,28 @@ namespace CodexPrism {
     public sealed class CommandMessage {
         public string Json { get; private set; }
         internal readonly TaskCompletionSource<string> Reply = new TaskCompletionSource<string>();
-        internal CommandMessage(string json) { Json = json; }
+        readonly Task peerClosed;
+        int cancelled;
+        bool committing;
+        internal CommandMessage(string json, Task peerClosed) { Json = json; this.peerClosed = peerClosed; }
+        public bool Cancelled { get { return peerClosed.IsCompleted || Volatile.Read(ref cancelled) != 0; } }
+        public bool TryBeginCommit() {
+            lock (this) {
+                if (Cancelled) return false;
+                committing = true;
+                return true;
+            }
+        }
+        internal bool TryExpire() {
+            lock (this) {
+                if (committing) return false;
+                Cancel();
+                return true;
+            }
+        }
+        internal void Cancel() { Interlocked.Exchange(ref cancelled, 1); }
+        public bool Deferred { get; private set; }
+        public void Defer() { Deferred = true; }
         public void Complete(string json) { Reply.TrySetResult(json); }
     }
 
@@ -135,6 +156,7 @@ namespace CodexPrism {
             using (var process = Process.GetCurrentProcess()) {
                 while (!stop.IsCancellationRequested) {
                     bool accepted = false;
+                    CommandMessage message = null;
                     try {
                         pipe.WaitForConnection();
                         accepted = true;
@@ -143,13 +165,20 @@ namespace CodexPrism {
                             throw new IOException("Wallpaper controls require the same desktop session.");
                         string json = ReadFrame(pipe, RequestLimit, Stopwatch.StartNew(), 2500);
                         var closed = pipe.ReadAsync(new byte[1], 0, 1);
-                        var message = new CommandMessage(json);
+                        message = new CommandMessage(json, closed);
                         Interlocked.Exchange(ref pending, message);
                         // A caller that times out before dispatch must not leave a request
                         // in the UI mailbox. A second frame is never accepted.
-                        if (Task.WaitAny(new Task[] { message.Reply.Task, closed }, 12000, stop.Token) != 0)
-                            continue;
-                        string reply = message.Reply.Task.Result;
+                        var completion = new Task[] { message.Reply.Task, closed };
+                        int finished = Task.WaitAny(completion, 55000, stop.Token);
+                        if (finished < 0 && !message.TryExpire())
+                            finished = Task.WaitAny(completion, Timeout.Infinite, stop.Token);
+                        if (finished == 1) continue;
+                        string reply;
+                        if (finished == 0) reply = message.Reply.Task.Result;
+                        else {
+                            reply = "{\"ok\":false,\"error\":\"Wallpaper control operation expired.\"}";
+                        }
                         if (Utf8.GetByteCount(reply) > ResponseLimit)
                             reply = "{\"ok\":false,\"error\":\"Wallpaper control response exceeds the size limit.\"}";
                         WriteFrame(pipe, reply, ResponseLimit, Stopwatch.StartNew(), 3000);
@@ -164,6 +193,7 @@ namespace CodexPrism {
                     } catch (OperationCanceledException) {
                     } catch (ObjectDisposedException) {
                     } finally {
+                        if (message != null) message.Cancel();
                         Interlocked.Exchange(ref pending, null);
                         if (!stop.IsCancellationRequested) {
                             try {
@@ -232,16 +262,21 @@ function New-PrismCommandServer {
 function Invoke-PrismCommandPoll {
     param([Parameter(Mandatory)]$Server, [Parameter(Mandatory)][scriptblock]$Handler)
     $message = $Server.TakeRequest()
-    if (-not $message) { return }
+    if (-not $message -or $message.Cancelled) { return }
     try {
         if (-not $message.Json.TrimStart().StartsWith('{')) { throw 'Expected a JSON object.' }
         $request = ConvertFrom-Json -InputObject $message.Json -ErrorAction Stop
-        $result = & $Handler $request
-        if ($null -eq $result) { throw 'Empty wallpaper control response.' }
-        $reply = ConvertTo-Json -InputObject $result -Depth 12 -Compress -ErrorAction Stop
+        $result = & $Handler $request $message
+        if ($message.Deferred) { return }
+        Complete-PrismCommand -Message $message -Result $result
     } catch {
-        $reply = ConvertTo-Json -InputObject @{ ok = $false; error = $_.Exception.GetBaseException().Message } -Compress
+        Complete-PrismCommand -Message $message -Result @{ok=$false; error=$_.Exception.GetBaseException().Message}
     }
+}
+
+function Complete-PrismCommand($Message, $Result) {
+    if ($null -eq $Result) { throw 'Empty wallpaper control response.' }
+    $reply = ConvertTo-Json -InputObject $Result -Depth 12 -Compress -ErrorAction Stop
     $message.Complete($reply)
 }
 

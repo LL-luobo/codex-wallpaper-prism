@@ -36,6 +36,6 @@ $psExe = Join-Path $env:SystemRoot 'System32/WindowsPowerShell/v1.0/powershell.e
 
 按用户给的标题搜索，多个结果含义不同时让用户选定。只需展示候选项的标题、类型和 ID。在窗口内的设置中可以浏览封面、选择本地文件或创意工坊目录。搜索需要本机 Node.js 22 或更新版本。实时场景和网页壁纸需要正在运行的 Steam Wallpaper Engine。
 
-`Status`、`Search` 和 `Presets` 可在后台退出时查询。收起设置或按 Esc 后壁纸继续播放。首次应用壁纸或材质会启动后台。Codex 窗口最小化时，`enabled` 可以为 true 且 `visible` 为 false。控制接口超时时先查状态，确认设置是否已经生效。
+`Status`、`Search` 和 `Presets` 可在后台退出时查询。收起设置或按 Esc 后壁纸继续播放。首次应用壁纸或材质会启动后台。Codex 窗口最小化时，`enabled` 可以为 true 且 `visible` 为 false。`UseWallpaper` 和 `Current` 会等待后台查询完成。以命令返回的 `ok` 和 `source` 确认切换结果。扫描期间连接断开会取消这次切换。
 
 自动启动只对启用它的这台电脑和当前 Windows 用户生效。用户要求设置自动启动时，执行 `AutoStart -Enabled On` 并检查 `autoStart`。这会在本机保存运行所需的文件，登录 Windows 时载入后台，打开 Codex 后自动显示壁纸和设置入口。设置里也可以切换「打开 Codex 时自动显示壁纸」。换电脑后需要在那台电脑上启用一次。`Quit` 只结束当前会话的后台，下次登录仍遵循自动启动设置。

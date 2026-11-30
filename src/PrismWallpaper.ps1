@@ -239,7 +239,7 @@ function Set-PrismWallpaperPlayback {
 }
 
 function Set-PrismWallpaper {
-    param([Parameter(Mandatory)]$Wallpaper, [AllowEmptyString()][string]$Path)
+    param([Parameter(Mandatory)]$Wallpaper, [AllowEmptyString()][string]$Path, [scriptblock]$BeforeApply)
 
     if ($Wallpaper.Closed) { throw '壁纸窗口已关闭。' }
     $mode = 'Aurora'
@@ -288,6 +288,7 @@ function Set-PrismWallpaper {
             throw '请选择支持的图片或视频格式。'
         }
     }
+    if ($BeforeApply) { & $BeforeApply }
     if ($Wallpaper.Media) {
         $oldMedia = $Wallpaper.Media
         $Wallpaper.Media = $null

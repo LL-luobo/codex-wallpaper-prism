@@ -1,8 +1,48 @@
-# Use Wallpaper Prism's scanner from both hosts. JSON travels over private stdio;
-# encoding the request preserves non-ASCII paths regardless of the PS 5.1 console code page.
+# Query the Codex wallpaper scanner over private stdio.
+# Encoding the request preserves non-ASCII paths on any PowerShell 5.1 console code page.
 $script:PrismLibraryBridge = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../scripts/codex-library.mjs'))
+$script:PrismScanCancellation = [Threading.CancellationToken]::None
+
+# The worker owns its runspace until the pipeline finishes, even if the picker
+# is closed or refreshed. Its result contains plain data and no WPF objects.
+function Start-PrismLibraryWork([scriptblock]$Work, $Argument) {
+    if (-not ('CodexPrism.LibraryWork' -as [type])) {
+        Add-Type -ReferencedAssemblies ([PowerShell].Assembly.Location) -TypeDefinition @'
+using System;
+using System.Management.Automation;
+using System.Threading;
+using System.Threading.Tasks;
+namespace CodexPrism {
+    public sealed class LibraryWork {
+        readonly CancellationTokenSource cancel = new CancellationTokenSource();
+        public Task<PSDataCollection<PSObject>> Result { get; private set; }
+        public LibraryWork(string library, string bridge, string script, object argument) {
+            var shell = PowerShell.Create();
+            try {
+                shell.AddScript("$ErrorActionPreference='Stop'; . $args[0]; $script:PrismLibraryBridge=$args[1]; $script:PrismScanCancellation=$args[2]")
+                    .AddArgument(library).AddArgument(bridge).AddArgument(cancel.Token).AddStatement();
+                shell.AddScript(script).AddArgument(argument);
+                Result = Task.Factory.FromAsync(shell.BeginInvoke(), ar => {
+                    try { return shell.EndInvoke(ar); }
+                    finally { shell.Dispose(); }
+                });
+            } catch { shell.Dispose(); throw; }
+        }
+        public void Cancel() {
+            cancel.Cancel();
+            // A closed picker no longer consumes the result of its abandoned scan.
+            Result.ContinueWith(t => t.Exception.Handle(e => true),
+                TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously);
+        }
+    }
+}
+'@ -ErrorAction Stop
+    }
+    return [CodexPrism.LibraryWork]::new((Join-Path $PSScriptRoot 'PrismLibrary.ps1'), $script:PrismLibraryBridge, $Work.ToString(), $Argument)
+}
 
 function Invoke-PrismLibraryQuery([hashtable]$Request) {
+    $script:PrismScanCancellation.ThrowIfCancellationRequested()
     # Read registry strings through .NET's Unicode provider. A Steam path on a
     # custom drive can be corrupted by reg.exe's legacy console code page.
     if ($Request.action -ne 'item' -and -not $Request['steamRoot'] -and -not $Request['workshopRoot']) {
@@ -38,14 +78,18 @@ function Invoke-PrismLibraryQuery([hashtable]$Request) {
         $payload = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes(($Request | ConvertTo-Json -Compress)))
         $child.StandardInput.Write($payload)
         $child.StandardInput.Close()
-        if (-not $child.WaitForExit(45000)) {
-            $child.Kill()
-            throw 'Wallpaper library discovery timed out.'
+        $clock = [Diagnostics.Stopwatch]::StartNew()
+        while (-not $child.WaitForExit(100)) {
+            $script:PrismScanCancellation.ThrowIfCancellationRequested()
+            if ($clock.ElapsedMilliseconds -ge 45000) { throw 'Wallpaper library discovery timed out.' }
         }
         if ($child.ExitCode -ne 0) { throw ('Wallpaper scanner: ' + $err.GetAwaiter().GetResult().Trim()) }
         $json = $out.GetAwaiter().GetResult()
         if ($json -ne 'null') { $json | ConvertFrom-Json -ErrorAction Stop | ForEach-Object { $_ } }
-    } finally { $child.Dispose() }
+    } finally {
+        try { if (-not $child.HasExited) { $child.Kill() } }
+        finally { $child.Dispose() }
+    }
 }
 
 function Get-PrismSteamLibraries {
@@ -58,7 +102,12 @@ function Find-PrismWallpaperEngine {
 }
 function Get-PrismLibraryItems {
     param([string[]]$SteamRoot, [string[]]$WorkshopRoot)
-    Invoke-PrismLibraryQuery @{action='list';steamRoot=$SteamRoot;workshopRoot=$WorkshopRoot}
+    $request = @{action='list';steamRoot=$SteamRoot}
+    if ($WorkshopRoot) { $request.workshopRoot = $WorkshopRoot }
+    Invoke-PrismLibraryQuery $request
+}
+function Test-PrismDirectVideo($Item) {
+    return ($Item.Type -eq 'video' -and [IO.Path]::GetExtension($Item.FilePath) -in '.mp4','.m4v','.wmv','.mov','.webm')
 }
 function Get-PrismLibraryItem {
     param([Parameter(Mandatory)][string]$Directory, [ValidateSet('workshop','builtin','local')][string]$Source)

@@ -65,13 +65,14 @@ $driver.Add_Tick({
                         return
                     }
                     if (-not $window.IsVisible) { return }
-                    $run.Limit = [datetime]::UtcNow.AddSeconds(35)
-                    $pickerDriver.Start()
-                    $window.FindName('Library').RaiseEvent($click)
-                    if ($pick.Failure) { throw $pick.Failure }
-                    if (-not $pick.Item -or $window.FindName('SourceLabel').ToolTip -ne $pick.Item.ProjectPath) {
-                        throw 'The selected Workshop entry did not reach the main playback controller.'
+                    if (-not $pick.Item) {
+                        $run.Limit = [datetime]::UtcNow.AddSeconds(35)
+                        $pickerDriver.Start()
+                        $window.FindName('Library').RaiseEvent($click)
+                        if ($pick.Failure) { throw $pick.Failure }
+                        if (-not $pick.Item) { throw 'No Workshop item was confirmed.' }
                     }
+                    if ($window.FindName('SourceLabel').ToolTip -ne $pick.Item.ProjectPath) { return }
                 }
                 $preset.SelectedValue = 'Crisp'
                 if ($strength.Value -ne 10 -or $blur.Value -ne 0) { throw 'The preset did not change both sliders.' }

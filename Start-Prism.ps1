@@ -16,6 +16,8 @@ $script:enginePlayer = $null
 $wall = $null
 $timer = $null
 $commandServer = $null
+$script:pendingWallpaper = $null
+$script:sourceRevision = 0
 $motion = $null
 $dock = $null
 $frame = $null
@@ -60,10 +62,14 @@ function Close-EnginePlayer {
 }
 
 function Select-WallpaperSource {
-    param([AllowEmptyString()][string]$Path)
-    $script:notice = ''
+    param([AllowEmptyString()][string]$Path, $CommandMessage)
     if ($Path -and -not [IO.File]::Exists($Path)) { throw '找不到所选的壁纸文件。' }
-    Set-PrismWallpaper -Wallpaper $wall -Path $Path
+    $commit = if ($CommandMessage) {
+        { if (-not $CommandMessage.TryBeginCommit()) { throw '请求已取消。' } }.GetNewClosure()
+    }
+    Set-PrismWallpaper -Wallpaper $wall -Path $Path -BeforeApply $commit
+    $script:notice = ''
+    $script:sourceRevision++
     Close-EnginePlayer
     $script:restorePending = $false
     $script:waitingEngineProject = ''
@@ -74,18 +80,16 @@ function Select-WallpaperSource {
 }
 
 function Select-LibraryWallpaper {
-    param($Item, [switch]$UseEngine)
+    param($Item, [switch]$UseEngine, [string]$EnginePath, $CommandMessage)
     if (-not $Item) { throw '未找到壁纸项目，请刷新 Wallpaper Engine 壁纸库。' }
-    $directVideo = $Item.Type -eq 'video' -and
-        [IO.Path]::GetExtension($Item.FilePath) -in '.mp4','.m4v','.wmv','.mov','.webm'
-    if ($directVideo -and -not $UseEngine) {
-        Select-WallpaperSource $Item.FilePath
+    if ((Test-PrismDirectVideo $Item) -and -not $UseEngine) {
+        Select-WallpaperSource $Item.FilePath -CommandMessage $CommandMessage
     } elseif ($Item.Type -in 'scene','web','video') {
-        $engine = Find-PrismWallpaperEngine
+        $engine = if ($PSBoundParameters.ContainsKey('EnginePath')) { $EnginePath } else { Find-PrismWallpaperEngine }
         if (-not $engine) { throw '未找到 Wallpaper Engine。请先在 Steam 中安装并启动它。' }
         $next = New-PrismEnginePlayer -EnginePath $engine -ProjectPath $Item.ProjectPath
         try {
-            Select-WallpaperSource ''
+            Select-WallpaperSource '' -CommandMessage $CommandMessage
             $script:enginePlayer = $next
         } catch {
             $next.Dispose()
@@ -98,23 +102,14 @@ function Select-LibraryWallpaper {
     $panel.SourceLabel.ToolTip = $Item.ProjectPath
 }
 
-function Select-SavedProject {
-    param([string]$ProjectPath)
-    if (-not $ProjectPath -or -not [IO.File]::Exists($ProjectPath)) {
-        throw '未找到本地项目。请在「Wallpaper Engine 壁纸库」中选择已下载的壁纸。'
-    }
-    $item = Get-PrismLibraryItem -Directory ([IO.Path]::GetDirectoryName($ProjectPath))
-    Select-LibraryWallpaper $item
-}
-
 function Resolve-PrismMediaError {
     param([string]$Message)
     $lastProject = $settings.ProjectPath
     try {
+        # A decoder failure from the previous wallpaper must not replace a user's pending choice.
+        if ($script:pendingWallpaper) { return }
         if ($lastProject) {
-            $item = Get-PrismLibraryItem -Directory ([IO.Path]::GetDirectoryName($lastProject))
-            Select-LibraryWallpaper $item -UseEngine
-            $script:notice = '正在使用 Wallpaper Engine 解码这张视频壁纸。'
+            Start-PrismWallpaperRequest -ProjectPath $lastProject -UseEngine
             return
         }
         Select-WallpaperSource ''
@@ -133,22 +128,24 @@ function Restore-PrismSource {
     $project = $settings.ProjectPath
     $path = $settings.Path
     try {
-        if (-not $project -and -not $path -and $useDesktopOnFirstAttach) {
-            $project = Get-PrismCurrentWallpaperProject
-        }
-        if ($project) { Select-SavedProject $project } else { Select-WallpaperSource $path }
+        if ($project -or (-not $path -and $useDesktopOnFirstAttach)) {
+            Start-PrismWallpaperRequest -ProjectPath $project -Restoring
+        } else { Select-WallpaperSource $path }
     } catch {
-        $reason = $_.Exception.GetBaseException().Message
-        Select-WallpaperSource ''
-        # Logon can precede Steam. Retain the choice even if another preference is saved.
-        $settings.ProjectPath = $project
-        $settings.Path = $path
-        if ($project -and [IO.File]::Exists($project) -and -not (Get-Process -Name 'wallpaper32','wallpaper64' -ErrorAction SilentlyContinue)) {
-            $script:waitingEngineProject = $project
-            $script:nextEngineCheck = [datetime]::UtcNow.AddSeconds(5)
-        }
-        $script:notice = "暂时显示内置极光。$reason"
+        Set-PrismRestoreFallback $project $path $_.Exception.GetBaseException().Message
     }
+}
+
+function Set-PrismRestoreFallback($Project, $Path, $Reason) {
+    Select-WallpaperSource ''
+    # Logon can precede Steam. Retain the choice even if another preference is saved.
+    $settings.ProjectPath = $Project
+    $settings.Path = $Path
+    if ($Project -and [IO.File]::Exists($Project) -and -not (Get-Process -Name 'wallpaper32','wallpaper64' -ErrorAction SilentlyContinue)) {
+        $script:waitingEngineProject = $Project
+        $script:nextEngineCheck = [datetime]::UtcNow.AddSeconds(5)
+    }
+    $script:notice = "暂时显示内置极光。$Reason"
 }
 
 function Sync-Wallpaper {
@@ -160,8 +157,8 @@ function Sync-Wallpaper {
         $nativeStatus = '已暂停'
         $active = $false
     }
-    if ($active -and $script:restorePending) { Restore-PrismSource }
-    if ($active -and $script:waitingEngineProject -and [datetime]::UtcNow -ge $script:nextEngineCheck) {
+    if ($active -and $script:restorePending -and -not $script:pendingWallpaper) { Restore-PrismSource }
+    if ($active -and -not $script:pendingWallpaper -and $script:waitingEngineProject -and [datetime]::UtcNow -ge $script:nextEngineCheck) {
         $script:nextEngineCheck = [datetime]::UtcNow.AddSeconds(5)
         if (Get-Process -Name 'wallpaper32','wallpaper64' -ErrorAction SilentlyContinue) {
             $script:waitingEngineProject = ''
@@ -237,8 +234,89 @@ function Set-PrismEnabled {
     Sync-Wallpaper
 }
 
+function Start-PrismWallpaperRequest {
+    param([string]$WallpaperId, $Message, [string]$ProjectPath, [switch]$Restoring, $Picked, [switch]$UseEngine)
+    $inputData = @{Id=$WallpaperId; Root=$settings.WorkshopRoot; Project=$ProjectPath; Restoring=[bool]$Restoring
+        Item=$null; UseEngine=[bool]$UseEngine}
+    if ($Picked) { $inputData.Item = $Picked.Item }
+    $scan = Start-PrismLibraryWork -Argument $inputData -Work {
+        param($query)
+        if ($query.Item) {
+            # Steam may have replaced the entry or removed it while the library was open.
+            $item = Get-PrismLibraryItem -Directory $query.Item.Directory -Source $query.Item.Source
+            if (-not $item -or $item.ProjectPath -ne $query.Item.ProjectPath -or -not $item.FilePath) {
+                throw '所选项目已变更或文件缺失，请刷新壁纸库。'
+            }
+        } elseif ($query.Id) {
+            $matchesById = @(Get-PrismLibraryItems -WorkshopRoot $query.Root | Where-Object { $_.Id -eq $query.Id })
+            if ($matchesById.Count -ne 1) { throw '此 ID 未唯一匹配已下载的壁纸。请重新搜索壁纸库。' }
+            $item = $matchesById[0]
+        } else {
+            $project = if ($query.Project) { $query.Project } else { Get-PrismCurrentWallpaperProject }
+            if (-not $project -and $query.Restoring) { return }
+            if (-not $project) { throw '未找到 Wallpaper Engine 当前使用的本地项目。' }
+            if (-not [IO.File]::Exists($project)) { throw '未找到本地项目。请在壁纸库中选择已下载的壁纸。' }
+            $item = Get-PrismLibraryItem -Directory ([IO.Path]::GetDirectoryName($project))
+            if (-not $item) { throw '未能读取当前壁纸。请检查下载状态。' }
+        }
+        try {
+            $engine = if (($query.UseEngine -or -not (Test-PrismDirectVideo $item)) -and $item.Type -in 'scene','web','video') { Find-PrismWallpaperEngine }
+            [pscustomobject]@{Item=$item; Engine=$engine; Error=''}
+        } catch {
+            # On first launch the desktop project may already be known while Steam is still starting.
+            [pscustomobject]@{Item=$item; Engine=$null; Error=$_.Exception.GetBaseException().Message}
+        }
+    }
+    if ($script:pendingWallpaper) {
+        $script:pendingWallpaper.Scan.Cancel()
+        if ($script:pendingWallpaper.Message) {
+            Complete-PrismCommand $script:pendingWallpaper.Message @{ok=$false; error='扫描期间已选择其他壁纸。'}
+        }
+    }
+    $script:pendingWallpaper = @{Message=$Message; Scan=$scan; Revision=$script:sourceRevision; Restoring=$Restoring
+        Project=$ProjectPath; Picked=$Picked; UseEngine=$UseEngine}
+    if ($Message) { $Message.Defer() }
+}
+
+function Update-PrismWallpaperRequest {
+    $pending = $script:pendingWallpaper
+    if (-not $pending) { return }
+    if ($pending.Message -and $pending.Message.Cancelled) {
+        $pending.Scan.Cancel()
+        $script:pendingWallpaper = $null
+        return
+    }
+    if (-not $pending.Scan.Result.IsCompleted) { return }
+    $script:pendingWallpaper = $null
+    try {
+        if ($script:sourceRevision -ne $pending.Revision) { throw '扫描期间已选择其他壁纸。' }
+        $items = $pending.Scan.Result.GetAwaiter().GetResult()
+        if (-not $items.Count -and $pending.Restoring) { Select-WallpaperSource ''; return }
+        $match = $items[0]
+        $pending.Project = $match.Item.ProjectPath
+        if ($match.Error) { throw $match.Error }
+        Select-LibraryWallpaper -Item $match.Item -EnginePath $match.Engine -UseEngine:$pending.UseEngine -CommandMessage $pending.Message
+        if ($pending.Picked) { $settings.WorkshopRoot = [string]$pending.Picked.Root }
+        if ($pending.UseEngine) { $script:notice = '正在使用 Wallpaper Engine 解码这张视频壁纸。' }
+        elseif (-not $pending.Restoring) { Mark-SettingsChanged }
+        if ($pending.Message) { $reply = Get-PrismPanelStatus }
+    } catch {
+        $errorText = $_.Exception.GetBaseException().Message
+        if ($pending.Message) { $reply = @{ok=$false; error=$errorText} }
+        elseif ($pending.Revision -eq $script:sourceRevision) {
+            if ($pending.Restoring) { Set-PrismRestoreFallback $pending.Project $settings.Path $errorText }
+            elseif ($pending.UseEngine) {
+                Select-WallpaperSource ''
+                $settings.ProjectPath = $pending.Project
+                $script:notice = "视频解码失败。$errorText"
+            } else { $script:notice = $errorText }
+        }
+    }
+    if ($pending.Message) { Complete-PrismCommand -Message $pending.Message -Result $reply }
+}
+
 function Invoke-PrismPanelCommand {
-    param($Request)
+    param($Request, $Message)
     switch ([string]$Request.action) {
         'Status' { $panel.AutoStart.IsChecked = Get-PrismAutostart }
         'Open' {
@@ -274,17 +352,18 @@ function Invoke-PrismPanelCommand {
         'UseWallpaper' {
             $id = [string]$Request.wallpaperId
             if ([string]::IsNullOrWhiteSpace($id)) { throw '需要指定壁纸库中的项目 ID。' }
-            $library = if ($settings.WorkshopRoot) { Get-PrismLibraryItems -WorkshopRoot $settings.WorkshopRoot } else { Get-PrismLibraryItems }
-            $matchesById = @($library | Where-Object { $_.Id -eq $id })
-            if ($matchesById.Count -ne 1) { throw '此 ID 未唯一匹配已下载的壁纸。请重新搜索壁纸库。' }
-            Select-LibraryWallpaper $matchesById[0]
-            Mark-SettingsChanged
+            Start-PrismWallpaperRequest -WallpaperId $id -Message $Message
+            return
         }
-        'Current' { Select-SavedProject (Get-PrismCurrentWallpaperProject); Mark-SettingsChanged }
+        'Current' { Start-PrismWallpaperRequest -Message $Message; return }
         'Pause' { Set-PrismEnabled $false }
         'Resume' { Set-PrismEnabled $true }
         default { throw '不支持的壁纸操作。' }
     }
+    Get-PrismPanelStatus
+}
+
+function Get-PrismPanelStatus {
     return [ordered]@{
         ok = $true; running = $true; processId = $PID; enabled = $script:enabled; visible = [bool]($session -and $session.Active)
         source = $panel.SourceLabel.Text; preset = $settings.Preset; material = $settings.Material
@@ -357,19 +436,14 @@ try {
 
     $panel.Library.Add_Click({
         try {
-            $picked = Select-PrismLibraryWallpaper -Owner $panel.Window -InitialRoot $settings.WorkshopRoot -InitialProjectPath $settings.ProjectPath -LoadItems {
-                param($root)
-                if ($root) { Get-PrismLibraryItems -WorkshopRoot $root } else { Get-PrismLibraryItems }
-            }
+            $picked = Select-PrismLibraryWallpaper -Owner $panel.Window -InitialRoot $settings.WorkshopRoot -InitialProjectPath $settings.ProjectPath
             if ($picked) {
-                Select-LibraryWallpaper $picked.Item
-                $settings.WorkshopRoot = [string]$picked.Root
-                Mark-SettingsChanged
+                Start-PrismWallpaperRequest -Picked $picked
             }
         } catch { $script:notice = $_.Exception.GetBaseException().Message }
     })
     $panel.CurrentWallpaper.Add_Click({
-        try { Select-SavedProject (Get-PrismCurrentWallpaperProject); Mark-SettingsChanged }
+        try { Start-PrismWallpaperRequest; $script:notice = '正在读取当前壁纸…' }
         catch { $script:notice = $_.Exception.GetBaseException().Message }
     })
     $panel.BuiltIn.Add_Click({
@@ -425,7 +499,7 @@ try {
             Update-PrismDock -Dock $dock -Target $motion.Target -Overlay $overlayHandle
         } catch { Set-StatusText "移动窗口时同步失败。$($_.Exception.Message)" }
     })
-    $commandHandler = { param($request) Invoke-PrismPanelCommand $request }
+    $commandHandler = { param($request,$message) Invoke-PrismPanelCommand $request $message }
     $frame = [Windows.Threading.DispatcherFrame]::new()
     $timer = [Windows.Threading.DispatcherTimer]::new()
     $timer.Interval = [timespan]::FromMilliseconds(100)
@@ -437,6 +511,7 @@ try {
                 return
             }
             if ($signal.WaitOne(0)) { Show-PrismControls }
+            Update-PrismWallpaperRequest
             Invoke-PrismCommandPoll -Server $commandServer -Handler $commandHandler
             Sync-Wallpaper
             $target = if ($session) { $session.TargetHandle } else { [IntPtr]::Zero }
@@ -459,6 +534,7 @@ try {
 } finally {
     if ($timer) { $timer.Stop() }
     if ($motion) { $motion.Dispose() }
+    if ($script:pendingWallpaper) { $script:pendingWallpaper.Scan.Cancel() }
     if ($commandServer) { Close-PrismCommandServer -Server $commandServer }
     if ($dock) { Close-PrismDock -Dock $dock }
     Close-EnginePlayer

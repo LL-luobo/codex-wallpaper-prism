@@ -54,7 +54,8 @@ function Test-PrismInstance([string]$Sid) {
 
 function Try-PrismCommand([hashtable]$Request) {
     try {
-        return Send-PrismCommand -Request $Request -ConnectTimeoutMs 220 -TimeoutMs 15000
+        $timeout = if ($Request.action -in 'UseWallpaper','Current') { 60000 } else { 15000 }
+        return Send-PrismCommand -Request $Request -ConnectTimeoutMs 220 -TimeoutMs $timeout
     } catch {
         # An offline endpoint cannot have received the request. An error after
         # connecting might follow a successful mutation, so never replay it.

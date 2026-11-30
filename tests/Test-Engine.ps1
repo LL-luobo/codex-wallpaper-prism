@@ -95,13 +95,15 @@ if ($FirstVideoId -or $SceneId -or $SecondVideoId) {
             $kind = if ($id -eq $SceneId) { 'scene' } else { 'video' }
             $matchingItems = @($items | Where-Object { $_.WorkshopId -eq $id -and $_.Type -eq $kind })
             if ($matchingItems.Count -ne 1) { throw "Missing or ambiguous $kind Workshop item $id." }
-            Select-LibraryWallpaper $matchingItems[0]
+            Start-PrismWallpaperRequest -Picked ([pscustomobject]@{Item=$matchingItems[0]; Root=''})
             $deadline = [datetime]::UtcNow.AddSeconds(30)
             $previous = ''
             $advancing = $false
             do {
+                Update-PrismWallpaperRequest
                 Sync-Wallpaper
                 Wait-Paint 150
+                if ($settings.ProjectPath -ne $matchingItems[0].ProjectPath) { continue }
                 if ($wall.Mode -eq 'Video') {
                     $advancing = $wall.Media.NaturalVideoWidth -gt 0 -and $wall.Media.Position.TotalSeconds -gt .25
                 } elseif ($wall.Mode -eq 'Engine') {
@@ -113,6 +115,7 @@ if ($FirstVideoId -or $SceneId -or $SecondVideoId) {
             if (-not $advancing -or $settings.ProjectPath -ne $matchingItems[0].ProjectPath) { throw "Playback did not switch to $id. $script:notice" }
         }
     } finally {
+        if ($script:pendingWallpaper) { $script:pendingWallpaper.Scan.Cancel() }
         Close-EnginePlayer
         Close-PrismWallpaper $wall
     }

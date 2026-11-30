@@ -73,7 +73,6 @@ function New-PrismLibraryPickerView {
 function Select-PrismLibraryWallpaper {
     param(
         [Windows.Window]$Owner,
-        [Parameter(Mandatory)][scriptblock]$LoadItems,
         [string]$InitialRoot,
         [string]$InitialProjectPath
     )
@@ -84,11 +83,9 @@ function Select-PrismLibraryWallpaper {
         Rows = @()
         Selection = $null
         PreferredProject = $InitialProjectPath
-        Loading = $false
+        Scan = $null
         Filtering = $false
     }
-    $types = @{ video = '视频'; scene = '场景'; web = '网页'; application = '应用程序' }
-    $origins = @{ workshop = '创意工坊'; local = '本地项目'; builtin = '内置壁纸' }
 
     $showSelection = {
         if ($state.Filtering) { return }
@@ -129,7 +126,7 @@ function Select-PrismLibraryWallpaper {
     }.GetNewClosure()
 
     $filterRows = {
-        if ($state.Loading) { return }
+        if ($state.Scan) { return }
         $state.Filtering = $true
         try {
             $query = $view.Search.Text.Trim()
@@ -164,64 +161,83 @@ function Select-PrismLibraryWallpaper {
         & $showSelection
     }.GetNewClosure()
 
-    $reload = {
-        if ($state.Loading) { return }
-        $state.Loading = $true
+    $scanRows = {
+        param($root)
+        $types = @{ video = '视频'; scene = '场景'; web = '网页'; application = '应用程序' }
+        $origins = @{ workshop = '创意工坊'; local = '本地项目'; builtin = '内置壁纸' }
+        $items = @(Get-PrismLibraryItems -WorkshopRoot $root)
+        $rows = foreach ($entry in $items) {
+            $script:PrismScanCancellation.ThrowIfCancellationRequested()
+            if (-not $entry) { continue }
+            $kind = [string]$entry.Type
+            $origin = [string]$entry.Source
+            $title = [string]$entry.Title
+            $workshopId = [string]$entry.WorkshopId
+            $kindName = if ($types.ContainsKey($kind)) { $types[$kind] } else { $kind }
+            $originName = if ($origins.ContainsKey($origin)) { $origins[$origin] } else { $origin }
+            $subtitle = "$kindName · $originName"
+            if ($workshopId) { $subtitle += " · $workshopId" }
+            $detail = $subtitle
+            $selectable = $true
+            if ($kind -eq 'application') {
+                $selectable = $false
+                $subtitle += ' · 不可用'
+                $detail += '。暂不支持运行应用程序壁纸。'
+            } elseif (-not $entry.FilePath) {
+                $selectable = $false
+                $subtitle += ' · 文件缺失'
+                $detail += '。项目内容文件缺失，请在 Steam 中检查下载状态。'
+            }
+            [pscustomobject]@{
+                Item = $entry
+                Title = $title
+                Subtitle = $subtitle
+                Detail = $detail
+                Selectable = $selectable
+                SourceRank = if ($origin -eq 'workshop') { 0 } elseif ($origin -eq 'local') { 1 } else { 2 }
+                SearchText = "$title $workshopId"
+            }
+        }
+        $rows | Sort-Object SourceRank,Title
+    }
+    $timer = [Windows.Threading.DispatcherTimer]::new()
+    $timer.Interval = [timespan]::FromMilliseconds(65)
+    $timer.Add_Tick({
+        $scan = $state.Scan
+        if (-not $scan -or -not $scan.Result.IsCompleted) { return }
+        $timer.Stop()
+        $state.Scan = $null
         $scanError = ''
-        $view.Window.Cursor = [Windows.Input.Cursors]::Wait
+        try { $state.Rows = @($scan.Result.GetAwaiter().GetResult()) }
+        catch { $scanError = '读取壁纸库失败。' + $_.Exception.GetBaseException().Message }
+        & $filterRows
+        if ($scanError) { $view.Status.Text = $scanError }
+    }.GetNewClosure())
+    $startScan = Get-Command Start-PrismLibraryWork -CommandType Function -ErrorAction Stop
+    $reload = {
+        if ($state.Scan) { $state.Scan.Cancel(); $state.Scan = $null }
+        $timer.Stop()
+        if ($view.Results.SelectedItem) { $state.PreferredProject = $view.Results.SelectedItem.Item.ProjectPath }
+        $state.Rows = @()
+        $view.Results.ItemsSource = $null
+        & $showSelection
         $view.Location.Text = if ($state.Root) { '已指定壁纸目录' } else { '自动查找本机 Steam 库' }
         $view.Location.ToolTip = if ($state.Root) { $state.Root } else { $view.Location.Text }
         $view.AutoFind.Visibility = if ($state.Root) { 'Visible' } else { 'Collapsed' }
+        $view.EmptyText.Text = '正在扫描壁纸库…'
         $view.Status.Text = '正在读取本机壁纸项目…'
         try {
-            $view.Window.Dispatcher.Invoke([Action]{},[Windows.Threading.DispatcherPriority]::Render)
-            $items = @(& $LoadItems $state.Root)
-            $rows = foreach ($entry in $items) {
-                if (-not $entry) { continue }
-                $kind = [string]$entry.Type
-                $origin = [string]$entry.Source
-                $title = [string]$entry.Title
-                $workshopId = [string]$entry.WorkshopId
-                $kindName = if ($types.ContainsKey($kind)) { $types[$kind] } else { $kind }
-                $originName = if ($origins.ContainsKey($origin)) { $origins[$origin] } else { $origin }
-                $subtitle = "$kindName · $originName"
-                if ($workshopId) { $subtitle += " · $workshopId" }
-                $detail = $subtitle
-                $selectable = $true
-                if ($kind -eq 'application') {
-                    $selectable = $false
-                    $subtitle += ' · 不可用'
-                    $detail += '。暂不支持运行应用程序壁纸。'
-                } elseif (-not $entry.FilePath) {
-                    $selectable = $false
-                    $subtitle += ' · 文件缺失'
-                    $detail += '。项目内容文件缺失，请在 Steam 中检查下载状态。'
-                }
-                [pscustomobject]@{
-                    Item = $entry
-                    Title = $title
-                    Subtitle = $subtitle
-                    Detail = $detail
-                    Selectable = $selectable
-                    SourceRank = if ($origin -eq 'workshop') { 0 } elseif ($origin -eq 'local') { 1 } else { 2 }
-                    SearchText = "$title $workshopId"
-                }
-            }
-            $state.Rows = @($rows | Sort-Object SourceRank,Title)
+            $state.Scan = & $startScan -Work $scanRows -Argument $state.Root
+            $timer.Start()
         } catch {
-            $state.Rows = @()
-            $scanError = '读取壁纸库失败。' + $_.Exception.Message
-        } finally {
-            $view.Window.Cursor = $null
-            $state.Loading = $false
+            & $filterRows
+            $view.Status.Text = '读取壁纸库失败。' + $_.Exception.GetBaseException().Message
         }
-        & $filterRows
-        if ($scanError) { $view.Status.Text = $scanError }
     }.GetNewClosure()
 
     $accept = {
         $row = $view.Results.SelectedItem
-        if ($row -and $row.Selectable) {
+        if (-not $state.Scan -and $row -and $row.Selectable) {
             $state.Selection = $row.Item
             $view.Window.DialogResult = $true
         }
@@ -250,7 +266,12 @@ function Select-PrismLibraryWallpaper {
         & $reload
         [void]$view.Search.Focus()
     }.GetNewClosure())
-    if ($view.Window.ShowDialog() -and $state.Selection) {
-        return [pscustomobject]@{ Item = $state.Selection; Root = $state.Root }
+    try {
+        if ($view.Window.ShowDialog() -and $state.Selection) {
+            return [pscustomobject]@{ Item = $state.Selection; Root = $state.Root }
+        }
+    } finally {
+        $timer.Stop()
+        if ($state.Scan) { $state.Scan.Cancel(); $state.Scan = $null }
     }
 }
