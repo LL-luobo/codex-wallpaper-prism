@@ -136,7 +136,8 @@ function Restore-PrismSource {
     }
 }
 
-function Set-PrismRestoreFallback($Project, $Path, $Reason) {
+function Set-PrismRestoreFallback {
+    param([string]$Project, [string]$Path, [string]$Reason)
     Select-WallpaperSource ''
     # Logon can precede Steam. Retain the choice even if another preference is saved.
     $settings.ProjectPath = $Project

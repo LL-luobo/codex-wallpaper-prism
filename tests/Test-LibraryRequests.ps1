@@ -50,7 +50,7 @@ function Invoke-TestSwitch($Action, $Id, [int]$Timeout, [switch]$Disconnect) {
         } until ($call.IsCompleted -and -not $script:pendingWallpaper)
         $result = $client.EndInvoke($call)
         if ($client.Streams.Error.Count) { throw $client.Streams.Error[0] }
-        if ($ticksDuringScan -lt 2) { throw 'Library discovery blocked the dispatcher.' }
+        if ($ticksDuringScan -lt 2) { throw "Library discovery blocked the dispatcher for $Action ($Timeout ms)." }
         if ($Disconnect -and $result[0] -ne 'timed-out') { throw 'A short-lived caller should time out before discovery completes.' }
         return $result[0]
     } finally { $client.Dispose() }
@@ -75,7 +75,13 @@ if (request.action === 'engine') throw Error('Fixture Engine is offline.');
 const result = {list: [item], current: item.ProjectPath, item}[request.action];
 process.stdout.write(JSON.stringify(result));
 '@)
-    $null = Invoke-TestSwitch UseWallpaper 123 300 -Disconnect
+    $warm = Start-PrismLibraryWork -Work { 'ready' } -Argument $null
+    $null = $warm.Result.GetAwaiter().GetResult()
+    $item.Delay = 2500
+    [IO.File]::WriteAllText($manifest,($item | ConvertTo-Json -Compress))
+    $null = Invoke-TestSwitch UseWallpaper 123 1200 -Disconnect
+    $item.Remove('Delay')
+    [IO.File]::WriteAllText($manifest,($item | ConvertTo-Json -Compress))
     if ($script:applied -or $settings.ProjectPath) { throw 'A disconnected scan changed the wallpaper.' }
     $bad = Invoke-TestSwitch UseWallpaper missing 4500
     if ($bad.ok -or -not $bad.error -or $script:applied) { throw 'A missing ID changed the wallpaper or reported success.' }
@@ -100,8 +106,6 @@ process.stdout.write(JSON.stringify(result));
     $item.Type = 'scene'
     [IO.File]::WriteAllText($manifest,($item | ConvertTo-Json -Compress))
     Start-PrismWallpaperRequest -Restoring
-    $prepared = $script:pendingWallpaper.Scan.Result.GetAwaiter().GetResult()
-    Write-Host ("debug count=$($prepared.Count); project=$($prepared[0].Item.ProjectPath); error=$($prepared[0].Error); type=$($prepared[0].GetType().Name); revision=$script:sourceRevision/$($script:pendingWallpaper.Revision)")
     Wait-TestScan
     if ($settings.ProjectPath -ne $manifest) { throw "First attach lost the known desktop project while Steam was unavailable: $script:notice" }
 
