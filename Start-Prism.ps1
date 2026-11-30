@@ -107,6 +107,27 @@ function Select-SavedProject {
     Select-LibraryWallpaper $item
 }
 
+function Resolve-PrismMediaError {
+    param([string]$Message)
+    $lastProject = $settings.ProjectPath
+    try {
+        if ($lastProject) {
+            $item = Get-PrismLibraryItem -Directory ([IO.Path]::GetDirectoryName($lastProject))
+            Select-LibraryWallpaper $item -UseEngine
+            $script:notice = '正在使用 Wallpaper Engine 解码这张视频壁纸。'
+            return
+        }
+        Select-WallpaperSource ''
+        Mark-SettingsChanged
+        $script:notice = $Message
+    } catch {
+        $mediaError = $_.Exception.GetBaseException().Message
+        Select-WallpaperSource ''
+        $settings.ProjectPath = $lastProject
+        $script:notice = "视频解码失败。$mediaError"
+    }
+}
+
 function Restore-PrismSource {
     $script:restorePending = $false
     $project = $settings.ProjectPath
@@ -310,26 +331,7 @@ try {
     $panel.AutoStart.IsChecked = Get-PrismAutostart
     $dock = New-PrismDock -Panel $panel
     Add-Type -Path (Join-Path $src 'PrismWindowMotion.cs') -ReferencedAssemblies ([Windows.Threading.Dispatcher].Assembly.Location)
-    $wall = New-PrismWallpaper -OnMediaError {
-        param($message)
-        $lastProject = $settings.ProjectPath
-        try {
-            if ($lastProject) {
-                $item = Get-PrismLibraryItem -Directory ([IO.Path]::GetDirectoryName($lastProject))
-                Select-LibraryWallpaper $item -UseEngine
-                $script:notice = '正在使用 Wallpaper Engine 解码这张视频壁纸。'
-                return
-            }
-            Select-WallpaperSource ''
-            Mark-SettingsChanged
-            $script:notice = $message
-        } catch {
-            $mediaError = $_.Exception.GetBaseException().Message
-            Select-WallpaperSource ''
-            $settings.ProjectPath = $lastProject
-            $script:notice = "视频解码失败。$mediaError"
-        }
-    }
+    $wall = New-PrismWallpaper -OnMediaError ${function:Resolve-PrismMediaError}
     # WPF starts layout and rendering on Show. The native session controls visibility afterwards.
     $wall.Window.WindowStartupLocation = 'Manual'
     $wall.Window.Left = -32000
@@ -354,7 +356,7 @@ try {
 
     $panel.Library.Add_Click({
         try {
-            $picked = Select-PrismLibraryWallpaper -Owner $panel.Window -InitialRoot $settings.WorkshopRoot -LoadItems {
+            $picked = Select-PrismLibraryWallpaper -Owner $panel.Window -InitialRoot $settings.WorkshopRoot -InitialProjectPath $settings.ProjectPath -LoadItems {
                 param($root)
                 if ($root) { Get-PrismLibraryItems -WorkshopRoot $root } else { Get-PrismLibraryItems }
             }

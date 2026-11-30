@@ -130,7 +130,7 @@ try {
     }
     $picker = New-PrismLibraryPickerView -Owner $dock.Panel.Window
     if ($dock.Dialog -ne $picker.Window) { throw 'The library picker did not attach to its flyout owner.' }
-    $pickerProbe = @{ Visible=$false; Inside=$false; Hit=$false }
+    $pickerProbe = @{ Visible=$false; Inside=$false; Hit=$false; Nested=$false; Returned=$false }
     [void]$picker.Window.Dispatcher.BeginInvoke([action]{
         try {
             Update-TestDock
@@ -138,11 +138,30 @@ try {
             $pickerProbe.Visible = $picker.Window.IsVisible -and -not $picker.Window.ShowInTaskbar
             $pickerProbe.Inside = [PrismDockProbe]::Inside($pickerHandle,$target)
             $pickerProbe.Hit = [PrismDockProbe]::HitCenter($pickerHandle)
+            $nested = [Windows.Window]::new()
+            $nested.Owner = $picker.Window
+            Initialize-PrismDockDialog -Window $nested -Owner $picker.Window
+            $nestedSurface = $dock.Dialogs[$dock.Dialogs.Count - 1]
+            [void]$nested.Dispatcher.BeginInvoke([action]{
+                try {
+                    Update-TestDock
+                    $backdrop = [pscustomobject]@{Canvas=$dock.Chip.Content; Closed=$false}
+                    Set-PrismPanelGlass -Dock $dock -Wallpaper $backdrop -Playing $true -Appearance Dark -Material frost
+                    $pickerProbe.Nested = $dock.Dialog -eq $nested -and $dock.Dialogs.Count -eq 2 -and
+                        $nestedSurface.Glass.Crop.Visual -eq $backdrop.Canvas -and
+                        $nested.Resources['PrismPanelPalette'] -eq 'Dark/frost'
+                } finally { $nested.Close() }
+            }, [Windows.Threading.DispatcherPriority]::ApplicationIdle)
+            [void]$nested.ShowDialog()
+            $pickerProbe.Returned = $dock.Dialog -eq $picker.Window -and $dock.Dialogs.Count -eq 1 -and -not $nestedSurface.Glass.Crop.Visual
         } finally { $picker.Window.Close() }
     }, [Windows.Threading.DispatcherPriority]::ApplicationIdle)
     [void]$picker.Window.ShowDialog()
     if (-not $pickerProbe.Visible -or -not $pickerProbe.Inside -or ($Live -and -not $pickerProbe.Hit)) {
         throw 'The modal library picker was not visible, interactive and contained in the host.'
+    }
+    if (-not $pickerProbe.Nested -or -not $pickerProbe.Returned -or $dock.Dialogs.Count) {
+        throw 'A nested picker lost its glass, modal registration or owner on return.'
     }
     $picker = $null
     [void]$dock.Panel.Window.Activate()

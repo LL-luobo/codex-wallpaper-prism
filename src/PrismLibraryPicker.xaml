@@ -1,0 +1,135 @@
+<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Wallpaper Engine 壁纸库" Width="824" Height="566" MinWidth="370" MinHeight="320"
+        WindowStartupLocation="CenterOwner" Background="{DynamicResource PanelPopup}" Foreground="{DynamicResource PanelInk}"
+        FontFamily="Segoe UI, Microsoft YaHei UI" FontSize="13" UseLayoutRounding="True" TextOptions.TextFormattingMode="Display">
+    <Window.Resources>
+        <Style x:Key="LibraryGlyph" TargetType="Path">
+            <Setter Property="Stroke" Value="{DynamicResource PanelAccent}"/>
+            <Setter Property="StrokeThickness" Value="1.5"/>
+            <Setter Property="StrokeStartLineCap" Value="Round"/>
+            <Setter Property="StrokeEndLineCap" Value="Round"/>
+            <Setter Property="StrokeLineJoin" Value="Round"/>
+            <Setter Property="HorizontalAlignment" Value="Center"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+        </Style>
+        <Style TargetType="ListBoxItem">
+            <Setter Property="Foreground" Value="{DynamicResource PanelInk}"/>
+            <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+            <Setter Property="AutomationProperties.Name" Value="{Binding Title}"/>
+            <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+            <Setter Property="Template"><Setter.Value>
+                <ControlTemplate TargetType="ListBoxItem">
+                    <Border x:Name="Face" Background="Transparent" CornerRadius="7" Margin="1,1" BorderThickness="1" BorderBrush="Transparent">
+                        <Grid>
+                            <Border x:Name="Marker" Width="3" Margin="0,9" HorizontalAlignment="Left" CornerRadius="1.5"/>
+                            <ContentPresenter Margin="13,7,8,7"/>
+                        </Grid>
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Face" Property="Background" Value="{DynamicResource PanelHover}"/></Trigger>
+                        <Trigger Property="IsSelected" Value="True">
+                            <Setter TargetName="Face" Property="Background" Value="{DynamicResource PanelSoftAccent}"/>
+                            <Setter TargetName="Marker" Property="Background" Value="{DynamicResource PanelAccent}"/>
+                        </Trigger>
+                        <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Face" Property="BorderBrush" Value="{DynamicResource PanelAccent}"/></Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value></Setter>
+        </Style>
+    </Window.Resources>
+    <Grid x:Name="Page" Margin="19,15">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+        <Grid>
+            <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+            <Border x:Name="HeadingIcon" Width="38" Height="38" CornerRadius="11" Margin="0,0,10,0"
+                    Background="{DynamicResource PanelSoftAccent}" BorderBrush="{DynamicResource PanelEdge}" BorderThickness="1">
+                <Path Style="{StaticResource LibraryGlyph}" Data="M1,4 L8,4 10,7 20,7 20,18 1,18 Z M4,1 L10,1 13,4 18,4"/>
+            </Border>
+            <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                <TextBlock x:Name="Heading" Text="Wallpaper Engine 壁纸库" TextTrimming="CharacterEllipsis" FontSize="19" FontWeight="SemiBold"/>
+                <TextBlock x:Name="Location" Text="自动查找本机 Steam 库" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource PanelMuted}" FontSize="12" Margin="0,2,0,0"/>
+            </StackPanel>
+            <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center" Margin="6,0,0,0">
+                <Button x:Name="AutoFind" Style="{DynamicResource PanelQuietButton}" Content="自动查找" MinHeight="30" Padding="6,2" Visibility="Collapsed" ToolTip="恢复自动查找 Steam 壁纸库"/>
+                <Button x:Name="ChooseFolder" Style="{DynamicResource PanelButton}" MinHeight="30" Padding="8,3" ToolTip="指定 Wallpaper Engine 壁纸库目录" AutomationProperties.Name="指定目录">
+                    <StackPanel Orientation="Horizontal">
+                        <Path Style="{StaticResource LibraryGlyph}" Data="M1,3 L6,3 8,5 15,5 15,13 1,13 Z"/>
+                        <TextBlock x:Name="FolderLabel" Margin="5,0,0,0" Text="指定目录"/>
+                    </StackPanel>
+                </Button>
+                <Button x:Name="Refresh" Style="{DynamicResource PanelQuietButton}" Width="32" MinHeight="30" Padding="0" ToolTip="重新扫描壁纸库" AutomationProperties.Name="刷新">
+                    <Path Style="{StaticResource LibraryGlyph}" Data="M13,6 A5.5,5.5 0 1 0 13,10 M13,2 V6 H9"/>
+                </Button>
+            </StackPanel>
+        </Grid>
+        <Grid Grid.Row="1" Margin="0,13,0,12">
+            <TextBox x:Name="Search" Style="{DynamicResource PanelTextInput}" Padding="32,7,32,7" MinHeight="35"
+                     VerticalContentAlignment="Center" AutomationProperties.Name="按标题或创意工坊 ID 搜索"/>
+            <Path Style="{StaticResource LibraryGlyph}" HorizontalAlignment="Left" Margin="12,0,0,0" IsHitTestVisible="False"
+                  Stroke="{DynamicResource PanelMuted}" Data="M9.3,9.3 L13,13 M10.5,6 A4.5,4.5 0 1 1 1.5,6 A4.5,4.5 0 1 1 10.5,6"/>
+            <TextBlock Text="搜索标题或创意工坊 ID" Margin="33,0,32,0" VerticalAlignment="Center" IsHitTestVisible="False" Foreground="{DynamicResource PanelMuted}">
+                <TextBlock.Style><Style TargetType="TextBlock"><Setter Property="Visibility" Value="Collapsed"/>
+                    <Style.Triggers><DataTrigger Binding="{Binding Text,ElementName=Search}" Value=""><Setter Property="Visibility" Value="Visible"/></DataTrigger></Style.Triggers>
+                </Style></TextBlock.Style>
+            </TextBlock>
+            <Button x:Name="ClearSearch" Style="{DynamicResource PanelQuietButton}" HorizontalAlignment="Right" Padding="0" Width="28" Height="26" MinHeight="0" Margin="0,0,4,0"
+                    Visibility="Collapsed" ToolTip="清空搜索" AutomationProperties.Name="清空搜索">
+                <Path Style="{StaticResource LibraryGlyph}" Data="M1,1 L8,8 M1,8 L8,1"/>
+            </Button>
+        </Grid>
+        <Grid x:Name="ResultGrid" Grid.Row="2">
+            <Grid.ColumnDefinitions><ColumnDefinition Width="0.95*"/><ColumnDefinition Width="12"/><ColumnDefinition Width="1.2*"/></Grid.ColumnDefinitions>
+            <Grid.RowDefinitions><RowDefinition Height="*"/><RowDefinition Height="0"/></Grid.RowDefinitions>
+            <Border x:Name="ListPane" Background="{DynamicResource PanelSurface}" BorderBrush="{DynamicResource PanelEdge}" BorderThickness="1" CornerRadius="10" Padding="4">
+                <Grid>
+                    <ListBox x:Name="Results" Background="Transparent" BorderThickness="0" Foreground="{DynamicResource PanelInk}"
+                             ScrollViewer.HorizontalScrollBarVisibility="Disabled" ScrollViewer.CanContentScroll="True"
+                             VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling"
+                             AutomationProperties.Name="壁纸项目">
+                        <ListBox.Template><ControlTemplate TargetType="ListBox">
+                            <ScrollViewer Style="{DynamicResource PanelScroll}" Focusable="False" CanContentScroll="True" VerticalScrollBarVisibility="Auto">
+                                <ItemsPresenter/>
+                            </ScrollViewer>
+                        </ControlTemplate></ListBox.Template>
+                        <ListBox.ItemTemplate><DataTemplate><StackPanel>
+                            <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                            <TextBlock Text="{Binding Subtitle}" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource PanelMuted}" FontSize="11" Margin="0,3,0,0"/>
+                        </StackPanel></DataTemplate></ListBox.ItemTemplate>
+                    </ListBox>
+                    <TextBlock x:Name="EmptyText" Margin="12" VerticalAlignment="Center" HorizontalAlignment="Center" TextWrapping="Wrap" TextAlignment="Center"
+                               IsHitTestVisible="False" Foreground="{DynamicResource PanelMuted}"/>
+                </Grid>
+            </Border>
+            <Border x:Name="PreviewPane" Grid.Column="2" CornerRadius="10" BorderBrush="{DynamicResource PanelEdge}" BorderThickness="1" Background="{DynamicResource PanelSurface}" Padding="9">
+                <Grid x:Name="PreviewLayout">
+                    <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="0"/></Grid.ColumnDefinitions>
+                    <Grid.RowDefinitions><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+                    <Border x:Name="PosterFrame" CornerRadius="6" Background="{DynamicResource PanelSoftAccent}">
+                        <Grid>
+                            <Image x:Name="Preview" Stretch="Uniform" AutomationProperties.Name="所选壁纸封面"
+                                   RenderOptions.BitmapScalingMode="HighQuality"/>
+                            <TextBlock x:Name="PreviewHint" HorizontalAlignment="Center" VerticalAlignment="Center"
+                                       Foreground="{DynamicResource PanelMuted}" TextWrapping="Wrap" TextAlignment="Center" Margin="6" Text="选择壁纸以查看封面"/>
+                        </Grid>
+                    </Border>
+                    <StackPanel x:Name="Caption" Grid.Row="1" Margin="2,9,2,0" VerticalAlignment="Center">
+                        <TextBlock x:Name="SelectedTitle" FontSize="16" FontWeight="SemiBold" TextWrapping="Wrap" MaxHeight="46" TextTrimming="CharacterEllipsis"/>
+                        <TextBlock x:Name="SelectedDetail" Margin="0,3,0,0" TextWrapping="Wrap" Foreground="{DynamicResource PanelMuted}" FontSize="12" MaxHeight="39" TextTrimming="CharacterEllipsis"/>
+                    </StackPanel>
+                </Grid>
+            </Border>
+        </Grid>
+        <DockPanel x:Name="Footer" Grid.Row="3" Margin="0,11,0,0">
+            <StackPanel Orientation="Horizontal" DockPanel.Dock="Right">
+                <Button x:Name="Cancel" Content="返回" IsCancel="True" Margin="6,0" Style="{DynamicResource PanelQuietButton}"/>
+                <Button x:Name="Confirm" Style="{DynamicResource PanelPrimaryButton}" Content="使用此壁纸"
+                        Padding="14,5" FontWeight="SemiBold" IsEnabled="False" IsDefault="True"/>
+            </StackPanel>
+            <TextBlock x:Name="Status" TextWrapping="Wrap" VerticalAlignment="Center" Foreground="{DynamicResource PanelMuted}" FontSize="12"
+                       MaxHeight="36" TextTrimming="CharacterEllipsis" ToolTip="{Binding Text,RelativeSource={RelativeSource Self}}"/>
+        </DockPanel>
+    </Grid>
+</Window>

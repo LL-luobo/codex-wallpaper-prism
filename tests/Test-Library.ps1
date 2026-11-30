@@ -3,6 +3,7 @@ param()
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 . (Join-Path (Split-Path -Parent $PSScriptRoot) 'src/PrismLibrary.ps1')
+. (Join-Path (Split-Path -Parent $PSScriptRoot) 'src/PrismEngine.ps1')
 
 function Assert-Library([bool]$Value,[string]$Reason) { if (-not $Value) { throw $Reason } }
 function Write-TextFile([string]$Path,[string]$Text) {
@@ -31,6 +32,18 @@ try {
     Write-TextFile (Join-Path $steam 'steamapps/libraryfolders.vdf') ('"libraryfolders" { "1" { "path" "' + $modernEntry + '" "apps" { "431960" "1024" } } }')
     Write-TextFile (Join-Path $steam 'config/libraryfolders.vdf') ("`"LibraryFolders`"`n{`n`"2`" `"" + $legacyEntry + "`"`n}")
     Write-TextFile (Join-Path $engine 'wallpaper64.exe') 'not executable'
+    # The Codex host may put a different edition's Security module ahead of the
+    # one shipped with Windows PowerShell. Still run the system signature check.
+    $foreign = Join-Path $fixture 'modules/Microsoft.PowerShell.Security/Microsoft.PowerShell.Security.psm1'
+    Write-TextFile $foreign "function Get-AuthenticodeSignature { throw 'Incompatible Security module loaded.' }"
+    $foreignModule = Import-Module -Name $foreign -Scope Local -PassThru
+    try {
+        $signatureRejected = $false
+        try {
+            $null = New-PrismEnginePlayer -EnginePath (Join-Path $engine 'wallpaper64.exe') -ProjectPath (Join-Path $fixture 'project.json')
+        } catch [Security.SecurityException] { $signatureRejected = $true }
+        Assert-Library $signatureRejected 'The system publisher check must reject the unsigned fixture with a foreign Security module loaded.'
+    } finally { Remove-Module -ModuleInfo $foreignModule }
     New-FixtureProject (Join-Path $workshop '100') @{type='video';file="media/$unicode.mp4";title=$unicode;preview='cover.jpg'} @("media/$unicode.mp4",'cover.jpg')
     New-FixtureProject (Join-Path $workshop '101') @{type='scene';file='scene.json'} @('scene.pkg')
     New-FixtureProject (Join-Path $workshop '102') @{type='web';file='index.html'} @('scene.pkg')

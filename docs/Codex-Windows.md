@@ -34,7 +34,9 @@
 | 场景（含 `scene.pkg`）、网页 | 由 Wallpaper Engine 独立播放窗口实时渲染，Codex 端以 1280 × 720、最高约 24 帧/秒混合显示。切换项目或退出时，适配器会关闭自己创建的播放器。[官方命令说明](https://help.wallpaperengine.io/en/functionality/cli.html) |
 | 应用程序 | 在库内标记为不可播放。 |
 
-控制面板也支持单独选本地图片、视频或内置极光。玻璃反光、边缘高光和壁纸模糊作用于整窗，文字对比度会随壁纸强度变化。本版没有逐气泡磨砂或网页壁纸鼠标交互。
+设置面板、壁纸库、本地文件与目录选择器共用当前的玻璃材质。比如在壁纸库点 **指定目录…**，选完目录或取消后会回到原来的壁纸库。开启 Windows 高对比度时，这些窗口使用系统配色。壁纸强度决定画面与 Codex 的混合比例，文字对比度也随之变化。
+
+控制面板也支持单独选本地图片、视频或内置极光。玻璃反光、边缘高光和壁纸模糊作用于整窗。本版没有逐气泡磨砂或网页壁纸鼠标交互。
 
 拖动 Codex 时，Prism 订阅当前窗口的位置变化事件，将壁纸、标题栏按钮和设置浮层重新对齐。拖动期间还会按帧检查位置，静止后结束高频检查。其他应用遮住 Codex 时，图层跟随 Codex 的窗口顺序。最小化 Codex 或切换到没有 Codex 窗口的虚拟桌面时，图层隐藏并暂停播放。「始终置顶」模式需要先关闭。
 
@@ -51,11 +53,15 @@ powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\Start-Prism.ps1 -
 powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\tests\Test-Prism.ps1
 powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\tests\Test-Controls.ps1
 powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\tests\Test-Library.ps1
+powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\tests\Test-LibraryPicker.ps1
+powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\tests\Test-PathPicker.ps1
 powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\tests\Test-Autostart.ps1
 powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\tests\Test-PanelGlass.ps1
 powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\tests\Test-WindowMotion.ps1
 ```
 
 `Test-Prism.ps1 -VideoSample 'C:\media\sample.mp4'` 可验证系统解码、静音和循环。`Test-Controls.ps1 -Workshop` 会用真实控制面板查找、选中并记住一张已下载的视频壁纸。`Test-Engine.ps1 -ProjectPath '…\project.json'` 会验证 Wallpaper Engine 输出了不同的实时帧、独立播放器关闭且桌面分配得到保留。
+
+要检查连续切换，可给 `Test-Engine.ps1` 传入 `-FirstVideoId`、`-SceneId` 和 `-SecondVideoId`，分别填写本机已下载的两张不同视频壁纸和中间那张场景壁纸的创意工坊 ID。测试按视频、场景、视频的顺序验证画面持续更新，并核对桌面壁纸分配。
 
 让 Codex 处于前台时运行 `tests\Test-Dock.ps1 -Live`，可验证「壁纸」按钮接收点击、设置与壁纸库位于窗口内，以及收起后焦点回到 Codex。若要测试实际桌面合成，请让 Codex 窗口至少部分可见，从后台运行 `tests\Test-LiveWindow.ps1 -RequireVisibleSamples`。测试会短暂显示两种色调，检查窗口焦点、点击穿透及关闭后的外观。

@@ -32,6 +32,35 @@
         <Setter Property="BorderBrush" Value="Transparent"/>
         <Setter Property="Foreground" Value="{DynamicResource PanelMuted}"/>
     </Style>
+    <Style x:Key="PanelPrimaryButton" TargetType="Button" BasedOn="{StaticResource PanelButton}">
+        <Setter Property="Background" Value="{DynamicResource PanelAccentSurface}"/>
+        <Setter Property="Foreground" Value="{DynamicResource PanelAccentInk}"/>
+        <Setter Property="FontWeight" Value="SemiBold"/>
+        <Style.Triggers><Trigger Property="IsMouseOver" Value="True">
+            <Setter Property="Foreground" Value="{DynamicResource PanelInk}"/>
+        </Trigger></Style.Triggers>
+    </Style>
+    <Style x:Key="PanelTextInput" TargetType="TextBox">
+        <Setter Property="Foreground" Value="{DynamicResource PanelInk}"/>
+        <Setter Property="CaretBrush" Value="{DynamicResource PanelAccent}"/>
+        <Setter Property="SelectionBrush" Value="{DynamicResource PanelAccentSurface}"/>
+        <Setter Property="Background" Value="{DynamicResource PanelSurface}"/>
+        <Setter Property="BorderBrush" Value="{DynamicResource PanelEdge}"/>
+        <Setter Property="Padding" Value="10,5"/>
+        <Setter Property="MinHeight" Value="32"/>
+        <Setter Property="VerticalContentAlignment" Value="Center"/>
+        <Setter Property="Template"><Setter.Value>
+            <ControlTemplate TargetType="TextBox">
+                <Border x:Name="InputFace" CornerRadius="7" BorderThickness="1" Background="{TemplateBinding Background}"
+                        BorderBrush="{TemplateBinding BorderBrush}" Padding="{TemplateBinding Padding}">
+                    <ScrollViewer x:Name="PART_ContentHost" Focusable="False" VerticalAlignment="Center"/>
+                </Border>
+                <ControlTemplate.Triggers>
+                    <Trigger Property="IsKeyboardFocusWithin" Value="True"><Setter TargetName="InputFace" Property="BorderBrush" Value="{DynamicResource PanelAccent}"/></Trigger>
+                </ControlTemplate.Triggers>
+            </ControlTemplate>
+        </Setter.Value></Setter>
+    </Style>
     <Style x:Key="PanelPlaybackButton" TargetType="Button" BasedOn="{StaticResource PanelButton}">
         <Style.Triggers>
             <Trigger Property="IsEnabled" Value="False"><Setter Property="Visibility" Value="Collapsed"/></Trigger>
@@ -41,17 +70,24 @@
     <Style x:Key="PanelPresetItem" TargetType="ComboBoxItem">
         <Setter Property="Foreground" Value="{DynamicResource PanelInk}"/>
         <Setter Property="AutomationProperties.Name" Value="{Binding Label}"/>
-        <Setter Property="Padding" Value="10,5"/>
-        <Setter Property="MinHeight" Value="28"/>
+        <Setter Property="Padding" Value="9,6"/>
+        <Setter Property="MinHeight" Value="36"/>
         <Setter Property="Template"><Setter.Value>
             <ControlTemplate TargetType="ComboBoxItem">
-                <Border x:Name="Face" CornerRadius="4" Padding="{TemplateBinding Padding}" Background="Transparent">
-                    <ContentPresenter VerticalAlignment="Center"/>
+                <Border x:Name="Face" CornerRadius="6" Padding="{TemplateBinding Padding}" Background="Transparent">
+                    <Grid>
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="24"/></Grid.ColumnDefinitions>
+                        <ContentPresenter VerticalAlignment="Center"/>
+                        <Path x:Name="Check" Grid.Column="1" HorizontalAlignment="Right" VerticalAlignment="Center" Visibility="Hidden"
+                              Data="M1,5 L4,8 11,1" Stroke="{Binding Foreground,RelativeSource={RelativeSource TemplatedParent}}"
+                              StrokeThickness="1.7" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"/>
+                    </Grid>
                 </Border>
                 <ControlTemplate.Triggers>
                     <Trigger Property="IsSelected" Value="True">
                         <Setter TargetName="Face" Property="Background" Value="{DynamicResource PanelAccentSurface}"/>
                         <Setter Property="Foreground" Value="{DynamicResource PanelAccentInk}"/>
+                        <Setter TargetName="Check" Property="Visibility" Value="Visible"/>
                     </Trigger>
                     <Trigger Property="IsHighlighted" Value="True">
                         <Setter TargetName="Face" Property="Background" Value="{DynamicResource PanelHover}"/>
@@ -66,7 +102,7 @@
         <Setter Property="Background" Value="{DynamicResource PanelSurface}"/>
         <Setter Property="BorderBrush" Value="{DynamicResource PanelEdge}"/>
         <Setter Property="ItemContainerStyle" Value="{StaticResource PanelPresetItem}"/>
-        <Setter Property="MaxDropDownHeight" Value="240"/>
+        <Setter Property="MaxDropDownHeight" Value="315"/>
         <Setter Property="ScrollViewer.HorizontalScrollBarVisibility" Value="Disabled"/>
         <Setter Property="Template"><Setter.Value>
             <ControlTemplate TargetType="ComboBox">
@@ -86,13 +122,17 @@
                     </ToggleButton>
                     <Popup x:Name="PART_Popup" Placement="Bottom" AllowsTransparency="True" Focusable="False"
                            IsOpen="{TemplateBinding IsDropDownOpen}" VerticalOffset="4" PopupAnimation="None">
-                        <Border Background="{DynamicResource PanelPopup}" BorderBrush="{DynamicResource PanelEdge}"
-                                BorderThickness="1" CornerRadius="7" Padding="4"
+                        <Border Background="{DynamicResource PanelPopup}" BorderBrush="{DynamicResource PanelGlassRim}"
+                                BorderThickness="1" CornerRadius="9"
                                 MinWidth="{Binding ActualWidth, RelativeSource={RelativeSource TemplatedParent}}"
                                 MaxHeight="{TemplateBinding MaxDropDownHeight}">
-                            <ScrollViewer VerticalScrollBarVisibility="Auto" CanContentScroll="True">
-                                <ItemsPresenter KeyboardNavigation.DirectionalNavigation="Contained"/>
-                            </ScrollViewer>
+                            <Border Background="{DynamicResource PanelGlassTint}" CornerRadius="8">
+                                <Border Background="{DynamicResource PanelGlaze}" CornerRadius="8" Padding="5">
+                                    <ScrollViewer Style="{DynamicResource PanelScroll}" VerticalScrollBarVisibility="Auto" CanContentScroll="True">
+                                        <ItemsPresenter KeyboardNavigation.DirectionalNavigation="Contained"/>
+                                    </ScrollViewer>
+                                </Border>
+                            </Border>
                         </Border>
                     </Popup>
                 </Grid>

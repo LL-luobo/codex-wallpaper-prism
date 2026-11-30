@@ -28,6 +28,7 @@ function New-PrismDock {
         Chip = $chip; Button = $chip.FindName('PrismEntry'); Panel = $Panel; Glass = $glass
         ChipHandle = $chipHandle; PanelHandle = $panelHandle; Target = [IntPtr]::Zero
         Requested = $false; Disposed = $false; FocusOnOpen = $false; Dialog = $null
+        Dialogs = [Collections.Generic.List[object]]::new()
         LastSearch = [datetime]::MinValue; SearchTarget = [IntPtr]::Zero
     }
     $window.Tag = $dock
@@ -56,25 +57,35 @@ function New-PrismDock {
 
 function Initialize-PrismDockDialog {
     param([Parameter(Mandatory)][Windows.Window]$Window, [Parameter(Mandatory)][Windows.Window]$Owner)
-    $dock = $Owner.Tag
-    if (-not $dock -or -not $dock.PSObject.Properties['ChipHandle'] -or $dock.Panel.Window -ne $Owner) { return }
+    $root = $Owner
+    while ($root.Owner) { $root = $root.Owner }
+    $dock = $root.Tag
+    if (-not $dock -or -not $dock.PSObject.Properties['ChipHandle'] -or $dock.Panel.Window -ne $root) { return }
     $Window.ShowInTaskbar = $false
     $Window.WindowStyle = 'None'
+    $Window.AllowsTransparency = $true
     $Window.ResizeMode = 'NoResize'
     $Window.MinWidth = 0
     $Window.MinHeight = 0
     $Window.WindowStartupLocation = 'Manual'
     $Window.Left = -32000
     $Window.Top = -32000
+    $surface = [pscustomobject]@{ Window=$Window; Glass=(New-PrismPanelGlass -Window $Window) }
+    $dock.Dialogs.Add($surface)
     $dock.Dialog = $Window
     $Window.Add_Loaded({
         $layout = [CodexPrism.PrismDockNative]::GetLayout($dock.Target, $false)
         if ($null -ne $layout) {
             $handle = [Windows.Interop.WindowInteropHelper]::new($Window).Handle
-            [CodexPrism.PrismDockNative]::Place($handle, $dock.PanelHandle, $layout.Dialog)
+            $parentHandle = [Windows.Interop.WindowInteropHelper]::new($Owner).Handle
+            [CodexPrism.PrismDockNative]::Place($handle, $parentHandle, $layout.Dialog)
         }
     }.GetNewClosure())
-    $Window.Add_Closed({ $dock.Dialog = $null }.GetNewClosure())
+    $Window.Add_Closed({
+        $surface.Glass.Crop.Visual = $null
+        [void]$dock.Dialogs.Remove($surface)
+        $dock.Dialog = if ($dock.Dialogs.Count) { $dock.Dialogs[$dock.Dialogs.Count - 1].Window }
+    }.GetNewClosure())
 }
 
 function Show-PrismDock {
@@ -114,7 +125,8 @@ function Update-PrismDock {
 function Set-PrismDockLayout {
     param([Parameter(Mandatory)]$Dock, $Layout, [IntPtr]$Overlay = [IntPtr]::Zero)
     if ($null -eq $layout) {
-        if ($Dock.Dialog -and $Dock.Dialog.IsVisible) { $Dock.Dialog.Close() }
+        # Closing the outer picker also closes its owned directory picker.
+        if ($Dock.Dialogs.Count) { $Dock.Dialogs[0].Window.Close() }
         if ($Dock.Panel.Window.IsVisible) { Hide-PrismDock $Dock }
         if ($Dock.Chip.IsVisible) { $Dock.Chip.Hide() }
         return
@@ -131,9 +143,13 @@ function Set-PrismDockLayout {
     if ($Dock.Requested) {
         if (-not $window.IsVisible) { $window.Show() }
         [CodexPrism.PrismDockNative]::Place($Dock.PanelHandle, $anchor, $layout.Panel)
-        if ($Dock.Dialog -and $Dock.Dialog.IsVisible) {
-            $dialogHandle = [Windows.Interop.WindowInteropHelper]::new($Dock.Dialog).Handle
-            [CodexPrism.PrismDockNative]::Place($dialogHandle, $Dock.PanelHandle, $layout.Dialog)
+        $anchor = $Dock.PanelHandle
+        foreach ($dialog in $Dock.Dialogs) {
+            if ($dialog.Window.IsVisible) {
+                $dialogHandle = [Windows.Interop.WindowInteropHelper]::new($dialog.Window).Handle
+                [CodexPrism.PrismDockNative]::Place($dialogHandle, $anchor, $layout.Dialog)
+                $anchor = $dialogHandle
+            }
         }
         if ($Dock.FocusOnOpen) {
             $Dock.FocusOnOpen = $false

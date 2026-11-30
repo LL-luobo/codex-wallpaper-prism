@@ -1,121 +1,71 @@
-﻿function New-PrismLibraryPickerView {
+﻿. (Join-Path $PSScriptRoot 'PrismPathPicker.ps1')
+. (Join-Path $PSScriptRoot 'PrismPanelGlass.ps1')
+
+function New-PrismLibraryPickerView {
     param([Windows.Window]$Owner)
 
-    $markup = @'
-<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="Wallpaper Engine 壁纸库" Width="824" Height="566" MinWidth="620" MinHeight="435"
-        WindowStartupLocation="CenterOwner" Background="#141A1C" Foreground="#F0F4F2"
-        FontFamily="Segoe UI, Microsoft YaHei UI" FontSize="14" UseLayoutRounding="True">
-    <Window.Resources>
-        <Style TargetType="ListBoxItem">
-            <Setter Property="Foreground" Value="#ECF6F0"/>
-            <Setter Property="Padding" Value="10,6"/>
-            <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
-            <Setter Property="Template">
-                <Setter.Value><ControlTemplate TargetType="ListBoxItem">
-                    <Border x:Name="ItemSurface" Background="Transparent" Padding="{TemplateBinding Padding}" CornerRadius="4">
-                        <ContentPresenter/>
-                    </Border>
-                    <ControlTemplate.Triggers>
-                        <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="ItemSurface" Property="Background" Value="#26332F"/></Trigger>
-                        <Trigger Property="IsSelected" Value="True"><Setter TargetName="ItemSurface" Property="Background" Value="#31493E"/></Trigger>
-                    </ControlTemplate.Triggers>
-                </ControlTemplate></Setter.Value>
-            </Setter>
-        </Style>
-    </Window.Resources>
-    <Grid Margin="22,18,22,15">
-        <Grid.RowDefinitions>
-            <RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/>
-            <RowDefinition Height="*"/><RowDefinition Height="Auto"/>
-        </Grid.RowDefinitions>
-        <DockPanel>
-            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" HorizontalAlignment="Right">
-                <Button x:Name="ChooseFolder" Content="指定目录…" Margin="0,0,6,0"/>
-                <Button x:Name="Refresh" Content="刷新"/>
-            </StackPanel>
-            <TextBlock Text="Wallpaper Engine 壁纸库" TextTrimming="CharacterEllipsis" FontSize="21" FontWeight="SemiBold" VerticalAlignment="Center"/>
-        </DockPanel>
-        <DockPanel Grid.Row="1" Margin="0,6,0,0">
-            <Button x:Name="AutoFind" Content="恢复自动查找" DockPanel.Dock="Right" Visibility="Collapsed" Padding="8,1" MinHeight="24"/>
-            <TextBlock x:Name="Location" Text="自动查找本机 Steam 库" TextTrimming="CharacterEllipsis"
-                       VerticalAlignment="Center" Foreground="#AEC1BA" FontSize="12"/>
-        </DockPanel>
-        <DockPanel Grid.Row="2" Margin="0,12,0,12">
-            <TextBlock DockPanel.Dock="Left" Text="标题或创意工坊 ID" VerticalAlignment="Center" Margin="0,0,9,0"/>
-            <TextBox x:Name="Search" AutomationProperties.Name="按标题或创意工坊 ID 搜索"
-                     ToolTip="按标题或创意工坊 ID 搜索" Background="#202A29" BorderBrush="#4E625C"
-                     Foreground="#F2F7F4" CaretBrush="#B7F1D2" Padding="9,5" VerticalContentAlignment="Center"/>
-        </DockPanel>
-        <Grid Grid.Row="3" x:Name="ResultGrid">
-            <Grid.ColumnDefinitions><ColumnDefinition Width="1.2*"/><ColumnDefinition Width="12"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-            <Grid>
-                <ListBox x:Name="Results" Padding="3" Background="#192220" BorderThickness="1" BorderBrush="#364640"
-                         ScrollViewer.HorizontalScrollBarVisibility="Disabled" ScrollViewer.CanContentScroll="True"
-                         VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling"
-                         AutomationProperties.Name="壁纸项目">
-                    <ListBox.ItemTemplate><DataTemplate>
-                        <StackPanel>
-                            <TextBlock Text="{Binding Title}" TextTrimming="CharacterEllipsis"/>
-                            <TextBlock Text="{Binding Subtitle}" TextTrimming="CharacterEllipsis" Foreground="#ADC2B7" FontSize="12" Margin="0,2,0,0"/>
-                        </StackPanel>
-                    </DataTemplate></ListBox.ItemTemplate>
-                </ListBox>
-                <TextBlock x:Name="EmptyText" Margin="16" VerticalAlignment="Center" HorizontalAlignment="Center" TextWrapping="Wrap" TextAlignment="Center" IsHitTestVisible="False" Foreground="#B3C6BB"/>
-            </Grid>
-            <Grid Grid.Column="2" x:Name="PreviewPane">
-                <Grid.RowDefinitions><RowDefinition Height="*"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-                <Border Background="#202A29" BorderBrush="#364640" BorderThickness="1" CornerRadius="5" Padding="3">
-                    <Grid ClipToBounds="True">
-                        <Image x:Name="Preview" Stretch="Uniform" AutomationProperties.Name="所选壁纸封面"/>
-                        <TextBlock x:Name="PreviewHint" HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="#B1C4B9" Text="预览图"/>
-                    </Grid>
-                </Border>
-                <TextBlock x:Name="SelectedTitle" Grid.Row="1" Margin="0,9,0,0" FontSize="15" FontWeight="SemiBold" TextWrapping="Wrap" MaxHeight="46" TextTrimming="CharacterEllipsis"/>
-                <TextBlock x:Name="SelectedDetail" Grid.Row="2" Margin="0,2,0,0" TextWrapping="Wrap" Foreground="#ADC2B7" FontSize="12"/>
-            </Grid>
-        </Grid>
-        <DockPanel Grid.Row="4" Margin="0,14,0,0">
-            <StackPanel Orientation="Horizontal" DockPanel.Dock="Right">
-                <Button x:Name="Cancel" Content="取消" IsCancel="True" Margin="8,0,6,0"/>
-                <Button x:Name="Confirm" Content="使用此壁纸" Background="#A8E8C9" Foreground="#12291E"
-                        BorderBrush="#A8E8C9" FontWeight="SemiBold" IsEnabled="False" IsDefault="True"/>
-            </StackPanel>
-            <TextBlock x:Name="Status" TextWrapping="Wrap" VerticalAlignment="Center" Foreground="#B4C8BC" FontSize="12"/>
-        </DockPanel>
-    </Grid>
-</Window>
-'@
+    $markup = [IO.File]::ReadAllText((Join-Path $PSScriptRoot 'PrismLibraryPicker.xaml'))
     $window = [Windows.Markup.XamlReader]::Parse($markup)
     if ($Owner) {
         $window.Owner = $Owner
         $window.Resources.MergedDictionaries.Add($Owner.Resources)
-        if (Get-Command Initialize-PrismDockDialog -CommandType Function -ErrorAction SilentlyContinue) {
-            Initialize-PrismDockDialog -Window $window -Owner $Owner
-        }
     }
-    $columns = $window.FindName('ResultGrid').ColumnDefinitions
-    $preview = $window.FindName('PreviewPane')
-    $previewGap = $columns[1].Width
-    $previewWidth = $columns[2].Width
-    $window.add_SizeChanged({
-        param($sender, $eventArgs)
-        if (-not $eventArgs.WidthChanged) { return }
-        if ($eventArgs.NewSize.Width -lt 540) {
-            $preview.Visibility = 'Collapsed'
-            $columns[1].Width = 0
-            $columns[2].Width = 0
-        } else {
-            $preview.Visibility = 'Visible'
-            $columns[1].Width = $previewGap
-            $columns[2].Width = $previewWidth
-        }
-    }.GetNewClosure())
+    if (-not $window.TryFindResource('PanelInk')) {
+        $controls = [IO.File]::ReadAllText((Join-Path $PSScriptRoot 'PrismPanelControls.xaml'))
+        $window.Resources.MergedDictionaries.Add([Windows.Markup.XamlReader]::Parse($controls))
+        $appearance = if ([Windows.SystemParameters]::HighContrast) { 'HighContrast' } else { 'Dark' }
+        Set-PrismPanelPalette -Window $window -Appearance $appearance
+    }
     $view = [ordered]@{ Window = $window }
-    foreach ($name in 'ChooseFolder','Refresh','AutoFind','Location','Search','Results','EmptyText',
+    foreach ($name in 'ChooseFolder','Refresh','AutoFind','Location','Search','ClearSearch','Results','EmptyText',
         'Preview','PreviewHint','SelectedTitle','SelectedDetail','Cancel','Confirm','Status') {
         $view[$name] = $window.FindName($name)
+    }
+
+    # On narrow, tall hosts keep the selected cover next to its caption below the list.
+    $body = $window.FindName('ResultGrid')
+    $preview = $window.FindName('PreviewPane')
+    $previewLayout = $window.FindName('PreviewLayout')
+    $list = $window.FindName('ListPane')
+    $caption = $window.FindName('Caption')
+    $folderLabel = $window.FindName('FolderLabel')
+    $headingIcon = $window.FindName('HeadingIcon')
+    $heading = $window.FindName('Heading')
+    $body.Add_SizeChanged({
+        param($sender,$eventArgs)
+        $narrow = $eventArgs.NewSize.Width -lt 485
+        $stack = $narrow -and $eventArgs.NewSize.Height -ge 192
+        $preview.Visibility = if ($narrow -and -not $stack) { 'Collapsed' } else { 'Visible' }
+        $folderLabel.Visibility = if ($narrow) { 'Collapsed' } else { 'Visible' }
+        $headingIcon.Visibility = if ($narrow) { 'Collapsed' } else { 'Visible' }
+        $heading.Text = if ($narrow) { '壁纸库' } else { 'Wallpaper Engine 壁纸库' }
+        if ($narrow) { [Windows.Controls.Grid]::SetColumnSpan($list, 3) }
+        else { [Windows.Controls.Grid]::SetColumnSpan($list, 1) }
+        if ($stack) {
+            [Windows.Controls.Grid]::SetRow($preview, 1)
+            [Windows.Controls.Grid]::SetColumn($preview, 0)
+            [Windows.Controls.Grid]::SetColumnSpan($preview, 3)
+            $body.RowDefinitions[1].Height = 95
+            $preview.Margin = [Windows.Thickness]::new(0,7,0,0)
+            $previewLayout.ColumnDefinitions[1].Width = [Windows.GridLength]::new(1.3,'Star')
+            [Windows.Controls.Grid]::SetRow($caption, 0)
+            [Windows.Controls.Grid]::SetColumn($caption, 1)
+            $caption.Margin = [Windows.Thickness]::new(10,0,0,0)
+        } else {
+            [Windows.Controls.Grid]::SetRow($preview, 0)
+            [Windows.Controls.Grid]::SetColumn($preview, 2)
+            [Windows.Controls.Grid]::SetColumnSpan($preview, 1)
+            $body.RowDefinitions[1].Height = 0
+            $preview.Margin = [Windows.Thickness]::new(0)
+            $previewLayout.ColumnDefinitions[1].Width = 0
+            [Windows.Controls.Grid]::SetRow($caption, 1)
+            [Windows.Controls.Grid]::SetColumn($caption, 0)
+            $caption.Margin = [Windows.Thickness]::new(2,9,2,0)
+        }
+    }.GetNewClosure())
+
+    if ($Owner -and (Get-Command Initialize-PrismDockDialog -CommandType Function -ErrorAction SilentlyContinue)) {
+        Initialize-PrismDockDialog -Window $window -Owner $Owner
     }
     return [pscustomobject]$view
 }
@@ -124,7 +74,8 @@ function Select-PrismLibraryWallpaper {
     param(
         [Windows.Window]$Owner,
         [Parameter(Mandatory)][scriptblock]$LoadItems,
-        [string]$InitialRoot
+        [string]$InitialRoot,
+        [string]$InitialProjectPath
     )
 
     $view = New-PrismLibraryPickerView -Owner $Owner
@@ -132,6 +83,7 @@ function Select-PrismLibraryWallpaper {
         Root = $InitialRoot
         Rows = @()
         Selection = $null
+        PreferredProject = $InitialProjectPath
         Loading = $false
         Filtering = $false
     }
@@ -143,8 +95,9 @@ function Select-PrismLibraryWallpaper {
         $row = $view.Results.SelectedItem
         $view.Preview.Source = $null
         $view.PreviewHint.Visibility = 'Visible'
-        $view.PreviewHint.Text = '预览图'
+        $view.PreviewHint.Text = '选择壁纸以查看封面'
         $view.SelectedTitle.Text = ''
+        $view.SelectedTitle.ToolTip = $null
         $view.SelectedDetail.Text = ''
         $view.Confirm.IsEnabled = $false
         if (-not $row) { return }
@@ -181,15 +134,19 @@ function Select-PrismLibraryWallpaper {
         try {
             $query = $view.Search.Text.Trim()
             $previous = $view.Results.SelectedItem
+            $view.ClearSearch.Visibility = if ($view.Search.Text.Length) { 'Visible' } else { 'Collapsed' }
             $visibleRows = if ($query) {
                 @($state.Rows | Where-Object { $_.SearchText.IndexOf($query, [StringComparison]::OrdinalIgnoreCase) -ge 0 })
             } else { $state.Rows }
             $visibleRows = @($visibleRows | Where-Object { $null -ne $_ })
             $view.Results.ItemsSource = $visibleRows
-            if ($previous -and $view.Results.Items.Contains($previous)) {
-                $view.Results.SelectedItem = $previous
-            } elseif ($visibleRows.Count) {
-                $view.Results.SelectedIndex = 0
+            if ($visibleRows.Count) {
+                $preferred = if ($previous) { [string]$previous.Item.ProjectPath } else { $state.PreferredProject }
+                $target = if ($preferred) { $visibleRows | Where-Object { $_.Item.ProjectPath -eq $preferred } | Select-Object -First 1 }
+                if (-not $target) { $target = $visibleRows | Where-Object Selectable | Select-Object -First 1 }
+                if (-not $target) { $target = $visibleRows[0] }
+                $view.Results.SelectedItem = $target
+                $view.Results.ScrollIntoView($target)
             }
             if ($visibleRows.Count) {
                 $view.EmptyText.Text = ''
@@ -199,7 +156,7 @@ function Select-PrismLibraryWallpaper {
                 $view.Status.Text = '请尝试其他标题或创意工坊 ID。'
             } else {
                 $view.EmptyText.Text = '没有找到已安装的壁纸'
-                $view.Status.Text = '可点击「指定目录」，选择 Steam 库中的 steamapps\workshop\content\431960 文件夹。'
+                $view.Status.Text = '点击「指定目录」选择已下载壁纸所在的文件夹。'
             }
         } finally {
             $state.Filtering = $false
@@ -212,8 +169,8 @@ function Select-PrismLibraryWallpaper {
         $state.Loading = $true
         $scanError = ''
         $view.Window.Cursor = [Windows.Input.Cursors]::Wait
-        $view.Location.Text = if ($state.Root) { $state.Root } else { '自动查找本机 Steam 库' }
-        $view.Location.ToolTip = $view.Location.Text
+        $view.Location.Text = if ($state.Root) { '已指定壁纸目录' } else { '自动查找本机 Steam 库' }
+        $view.Location.ToolTip = if ($state.Root) { $state.Root } else { $view.Location.Text }
         $view.AutoFind.Visibility = if ($state.Root) { 'Visible' } else { 'Collapsed' }
         $view.Status.Text = '正在读取本机壁纸项目…'
         try {
@@ -270,6 +227,7 @@ function Select-PrismLibraryWallpaper {
         }
     }.GetNewClosure()
     $view.Search.Add_TextChanged($filterRows)
+    $view.ClearSearch.Add_Click({ $view.Search.Clear(); [void]$view.Search.Focus() }.GetNewClosure())
     $view.Results.Add_SelectionChanged($showSelection)
     $view.Confirm.Add_Click($accept)
     $view.Results.Add_MouseDoubleClick({
@@ -281,19 +239,11 @@ function Select-PrismLibraryWallpaper {
     }.GetNewClosure())
     $view.Refresh.Add_Click($reload)
     $view.AutoFind.Add_Click({ $state.Root = ''; & $reload }.GetNewClosure())
+    $directoryPicker = Get-Command Select-PrismDirectory -CommandType Function -ErrorAction Stop
     $view.ChooseFolder.Add_Click({
         try {
-            Add-Type -AssemblyName System.Windows.Forms
-            $folder = New-Object System.Windows.Forms.FolderBrowserDialog
-            try {
-                $folder.ShowNewFolderButton = $false
-                $folder.Description = '选择 Wallpaper Engine 的创意工坊文件夹 steamapps\workshop\content\431960'
-                if ($state.Root -and [IO.Directory]::Exists($state.Root)) { $folder.SelectedPath = $state.Root }
-                if ($folder.ShowDialog() -eq [Windows.Forms.DialogResult]::OK) {
-                    $state.Root = $folder.SelectedPath
-                    & $reload
-                }
-            } finally { $folder.Dispose() }
+            $chosen = & $directoryPicker -Owner $view.Window -InitialDirectory $state.Root
+            if ($chosen) { $state.Root = $chosen; & $reload }
         } catch { $view.Status.Text = $_.Exception.Message }
     }.GetNewClosure())
     $view.Window.Add_ContentRendered({

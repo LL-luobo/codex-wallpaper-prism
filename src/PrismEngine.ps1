@@ -13,10 +13,14 @@
         $engine.Directory.Parent.Parent.Name -ne 'steamapps') {
         throw '请选择 Steam 安装目录里的 Wallpaper Engine。'
     }
-    $signature = Get-AuthenticodeSignature -LiteralPath $engine.FullName
+    # A companion launched from Codex can inherit PowerShell 7's PSModulePath.
+    # Its Security module cannot load in Windows PowerShell 5.1.
+    $securityModule = Join-Path $PSHOME 'Modules/Microsoft.PowerShell.Security/Microsoft.PowerShell.Security.psd1'
+    $security = Import-Module -Name $securityModule -Scope Local -PassThru -ErrorAction Stop
+    $signature = & $security.ExportedCommands['Get-AuthenticodeSignature'] -LiteralPath $engine.FullName
     if ($signature.Status -ne 'Valid' -or
         $signature.SignerCertificate.GetNameInfo([Security.Cryptography.X509Certificates.X509NameType]::SimpleName, $false) -ne 'Skutta Software GmbH') {
-        throw '无法验证 Wallpaper Engine 的发行商签名，请在 Steam 中检查文件完整性。'
+        throw [Security.SecurityException]::new('无法验证 Wallpaper Engine 的发行商签名，请在 Steam 中检查文件完整性。')
     }
 
     # A 32-bit Engine can be running on 64-bit Windows. Always send pop-out controls

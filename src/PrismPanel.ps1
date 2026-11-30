@@ -1,14 +1,4 @@
-﻿function Select-PrismWallpaperFile {
-    param([System.Windows.Window]$Owner)
-
-    $dialog = New-Object Microsoft.Win32.OpenFileDialog
-    $dialog.Title = '选择壁纸'
-    $dialog.Filter = '支持的图片和视频|*.jpg;*.jpeg;*.png;*.bmp;*.tif;*.tiff;*.mp4;*.m4v;*.wmv;*.mov;*.webm|图片|*.jpg;*.jpeg;*.png;*.bmp;*.tif;*.tiff|视频|*.mp4;*.m4v;*.wmv;*.mov;*.webm'
-    $dialog.CheckFileExists = $true
-    $dialog.Multiselect = $false
-    $accepted = if ($Owner) { $dialog.ShowDialog($Owner) } else { $dialog.ShowDialog() }
-    if ($accepted) { return $dialog.FileName }
-}
+﻿. (Join-Path $PSScriptRoot 'PrismPathPicker.ps1')
 
 function Set-PrismPanelCustomMaterial {
     param(
@@ -137,7 +127,25 @@ function New-PrismPanel {
                         <ComboBox x:Name="Preset" Style="{DynamicResource PanelPreset}" Height="32"
                                   SelectedValuePath="Id" TextSearch.TextPath="Label" AutomationProperties.Name="玻璃预设">
                             <ComboBox.ItemTemplate><DataTemplate>
-                                <TextBlock Text="{Binding Label}" TextTrimming="CharacterEllipsis"/>
+                                <DockPanel>
+                                    <Viewbox Width="19" Height="19" Margin="0,0,8,0" VerticalAlignment="Center">
+                                        <Border Width="19" Height="19" CornerRadius="5" BorderThickness="1"
+                                                BorderBrush="{Binding Foreground,RelativeSource={RelativeSource AncestorType=ComboBoxItem}}">
+                                            <Path x:Name="Cut" Width="12" Height="12" Stretch="Uniform" Data="M2,9 L9,2 M5,10 L10,5"
+                                                  Stroke="{Binding Foreground,RelativeSource={RelativeSource AncestorType=ComboBoxItem}}"
+                                                  StrokeThickness="1.3" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"/>
+                                        </Border>
+                                    </Viewbox>
+                                    <TextBlock Text="{Binding Label}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                                </DockPanel>
+                                <DataTemplate.Triggers>
+                                    <DataTrigger Binding="{Binding Id}" Value="Crisp"><Setter TargetName="Cut" Property="Data" Value="M2,9 L9,2"/></DataTrigger>
+                                    <DataTrigger Binding="{Binding Id}" Value="Focus"><Setter TargetName="Cut" Property="Data" Value="M1,5 V2 H4 M7,2 H10 V5 M10,7 V10 H7 M4,10 H1 V7"/></DataTrigger>
+                                    <DataTrigger Binding="{Binding Material}" Value="frost"><Setter TargetName="Cut" Property="Data" Value="M1,3 H3 M6,2 H8 M4,6 H6 M9,6 H11 M2,9 H4 M7,10 H9"/></DataTrigger>
+                                    <DataTrigger Binding="{Binding Material}" Value="prism"><Setter TargetName="Cut" Property="Data" Value="M1,10 L6,1 11,10 Z M6,1 L7,10"/></DataTrigger>
+                                    <DataTrigger Binding="{Binding Material}" Value="smoke"><Setter TargetName="Cut" Property="Data" Value="M1,6 Q4,2 7,5 T12,5 M1,9 Q4,5 7,8 T12,8"/></DataTrigger>
+                                    <DataTrigger Binding="{Binding Material}" Value="fluted"><Setter TargetName="Cut" Property="Data" Value="M2,1 V10 M5,1 V10 M8,1 V10 M11,1 V10"/></DataTrigger>
+                                </DataTemplate.Triggers>
                             </DataTemplate></ComboBox.ItemTemplate>
                         </ComboBox>
                         <TextBlock x:Name="CustomPresetName" Text="自定义" Foreground="{DynamicResource PanelInk}" Margin="12,0,26,0"

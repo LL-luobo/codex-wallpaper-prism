@@ -124,7 +124,7 @@ function Set-PrismPanelGlass {
           [ValidateSet('Auto','Light','Dark','HighContrast')][string]$Appearance = 'Auto')
     $glass = $Dock.Glass
     $window = $Dock.Panel.Window
-    if (-not $window.IsVisible) {
+    if (-not $window.IsVisible -and -not $Dock.Dialogs.Count) {
         if ($glass.Crop.Visual) { $glass.Crop.Visual = $null }
         return
     }
@@ -143,8 +143,17 @@ function Set-PrismPanelGlass {
             $Appearance = $glass.FallbackAppearance
         }
     }
-    Set-PrismPanelPalette -Window $window -Appearance $Appearance -Material $Material
-    if (-not $Playing -or -not $Wallpaper -or $Wallpaper.Closed -or $Appearance -eq 'HighContrast') {
+    $paint = $Playing -and $Wallpaper -and -not $Wallpaper.Closed -and $Appearance -ne 'HighContrast'
+    Set-PrismWindowGlass -Window $window -Glass $glass -Wallpaper $Wallpaper -Paint $paint -Material $Material -Appearance $Appearance
+    foreach ($dialog in $Dock.Dialogs) {
+        Set-PrismWindowGlass -Window $dialog.Window -Glass $dialog.Glass -Wallpaper $Wallpaper -Paint $paint -Material $Material -Appearance $Appearance
+    }
+}
+
+function Set-PrismWindowGlass {
+    param($Window, $Glass, $Wallpaper, [bool]$Paint, [string]$Material, [string]$Appearance)
+    Set-PrismPanelPalette -Window $Window -Appearance $Appearance -Material $Material
+    if (-not $Paint -or -not $Window.IsVisible) {
         if ($glass.Crop.Visual) { $glass.Crop.Visual = $null }
         return
     }
