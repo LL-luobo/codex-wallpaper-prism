@@ -23,6 +23,7 @@
   "src/PrismSettings.ps1",
   "src/PrismWallpaper.ps1",
   "src/PrismWindowMotion.cs",
+  "src/PrismWindowShape.cs",
   "src/engine/scanner.mjs",
   "src/engine/pkg-scene.mjs",
   "src/engine/mp4-vfs.mjs"

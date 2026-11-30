@@ -152,9 +152,16 @@ function Restore-PrismSource {
 }
 
 function Sync-Wallpaper {
+    # Keep the media source and its clocks intact while the compositor hides the
+    # previous rectangle. A later Tick positions the HWND before it is exposed.
+    if ($script:enabled -and $motion -and $motion.SuppressSurfaces) {
+        $session.SuspendForMotion()
+        return
+    }
     if ($script:enabled) {
         $nativeStatus = $session.Tick(100 - [int]$settings.Strength)
         $active = $session.Active
+        if ($active -and $session.TargetHandle) { $wall.Shape.Update($session.TargetHandle) }
     } else {
         $nativeStatus = '已暂停'
         $active = $false
@@ -417,12 +424,13 @@ try {
     $commandServer = New-PrismCommandServer
     $motion = [CodexPrism.PrismWindowMotion]::new([Action]{
         try {
-            if ($session -and $session.Active -and $session.TargetHandle -eq $motion.Target) {
-                [void]$session.Tick(100 - [int]$settings.Strength)
-            }
-            Update-PrismDock -Dock $dock -Target $motion.Target -Overlay $overlayHandle
-        } catch { Set-StatusText "移动窗口时同步失败。$($_.Exception.Message)" }
-    })
+            Set-PrismDockMotion -Dock $dock -Suppressed $motion.SuppressSurfaces
+            Sync-Wallpaper
+            $currentTarget = if ($session) { $session.TargetHandle } else { $motion.Target }
+            Update-PrismDock -Dock $dock -Target $currentTarget -Overlay $overlayHandle
+            $motion.Watch($dock.Target)
+        } catch { Set-StatusText "移动窗口时同步失败。$($_.Exception.Message)"; throw }
+    }, [IntPtr[]]@($overlayHandle, $dock.ChipHandle, $dock.PanelHandle))
     $commandHandler = { param($request) Invoke-PrismPanelCommand $request }
     $frame = [Windows.Threading.DispatcherFrame]::new()
     $timer = [Windows.Threading.DispatcherTimer]::new()
@@ -436,6 +444,7 @@ try {
             }
             if ($signal.WaitOne(0)) { Show-PrismControls }
             Invoke-PrismCommandPoll -Server $commandServer -Handler $commandHandler
+            Set-PrismDockMotion -Dock $dock -Suppressed $motion.SuppressSurfaces
             Sync-Wallpaper
             $target = if ($session) { $session.TargetHandle } else { [IntPtr]::Zero }
             Update-PrismDock -Dock $dock -Target $target -Overlay $overlayHandle

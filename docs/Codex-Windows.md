@@ -38,7 +38,9 @@
 
 控制面板也支持单独选本地图片、视频或内置极光。玻璃反光、边缘高光和壁纸模糊作用于整窗。本版没有逐气泡磨砂或网页壁纸鼠标交互。
 
-拖动 Codex 时，Prism 订阅当前窗口的位置变化事件，将壁纸、标题栏按钮和设置浮层重新对齐。拖动期间还会按帧检查位置，静止后结束高频检查。其他应用遮住 Codex 时，图层跟随 Codex 的窗口顺序。最小化 Codex 或切换到没有 Codex 窗口的虚拟桌面时，图层隐藏并暂停播放。「始终置顶」模式需要先关闭。
+快速移动或缩放时，Prism 会暂时收起壁纸、标题栏按钮和设置浮层。等 Codex 停稳，Prism 先按新位置、尺寸和屏幕缩放比例对齐，再一起显示。如果在壁纸库里选到一半，回来时仍能继续选择。
+
+浮动窗口会沿宿主的圆角裁剪壁纸和玻璃边框，最大化时恢复直角。其他应用遮住 Codex 时，图层跟随 Codex 的窗口顺序。最小化 Codex 或切换到没有 Codex 窗口的虚拟桌面时，图层隐藏并暂停播放。「始终置顶」模式需要先关闭。
 
 壁纸和玻璃偏好保存在 `%LOCALAPPDATA%\CodexWallpaperPrism\settings.json`。启用自动启动时，Prism 会把运行所需的文件复制到同一数据目录，并在当前用户的 Windows 启动文件夹建立快捷方式。设置浮层和壁纸由这个后台组件绘制。退出 Prism 后立即恢复 Codex 原有外观。
 
@@ -58,6 +60,8 @@ powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\tests\Test-PathPi
 powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\tests\Test-Autostart.ps1
 powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\tests\Test-PanelGlass.ps1
 powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\tests\Test-WindowMotion.ps1
+powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\tests\Test-FastDrag.ps1
+powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\tests\Test-WindowShape.ps1
 ```
 
 `Test-Prism.ps1 -VideoSample 'C:\media\sample.mp4'` 可验证系统解码、静音和循环。`Test-Controls.ps1 -Workshop` 会用真实控制面板查找、选中并记住一张已下载的视频壁纸。`Test-Engine.ps1 -ProjectPath '…\project.json'` 会验证 Wallpaper Engine 输出了不同的实时帧、独立播放器关闭且桌面分配得到保留。

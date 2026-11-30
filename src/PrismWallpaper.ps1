@@ -1,14 +1,19 @@
 ﻿function New-PrismWallpaper {
     param([scriptblock]$OnMediaError)
 
+    if (-not ('CodexPrism.PrismWindowShape' -as [type])) {
+        $references = @([Windows.FrameworkElement].Assembly.Location, [Windows.Media.Geometry].Assembly.Location,
+                        [Windows.Rect].Assembly.Location, [System.Xaml.XamlReader].Assembly.Location)
+        Add-Type -Path (Join-Path $PSScriptRoot 'PrismWindowShape.cs') -ReferencedAssemblies $references
+    }
     $markup = @'
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="Prism Wallpaper" Width="640" Height="360"
         WindowStartupLocation="Manual" Left="-32000" Top="-32000"
         WindowStyle="None" ResizeMode="NoResize" AllowsTransparency="True"
-        ShowInTaskbar="False" ShowActivated="False" Focusable="False" Background="#101D31">
-    <Grid ClipToBounds="True" IsHitTestVisible="False">
+        ShowInTaskbar="False" ShowActivated="False" Focusable="False" Background="Transparent">
+    <Grid Background="#101D31" ClipToBounds="True" IsHitTestVisible="False">
         <Grid x:Name="WallCanvas" ClipToBounds="True">
             <Viewbox x:Name="Aurora" Stretch="UniformToFill" ClipToBounds="True">
                 <Canvas Width="1280" Height="800" ClipToBounds="True">
@@ -75,7 +80,7 @@
                     <GradientStop Offset="1" Color="#73536DDD"/>
                 </LinearGradientBrush>
             </Grid.Background>
-            <Border BorderThickness="3" CornerRadius="7">
+            <Border x:Name="PrismRim" BorderThickness="3">
                 <Border.BorderBrush>
                     <LinearGradientBrush StartPoint="0,0.1" EndPoint="1,0.9">
                         <GradientStop Offset="0" Color="#D488FFFF"/>
@@ -110,7 +115,7 @@
                 </LinearGradientBrush>
             </Rectangle.Fill>
         </Rectangle>
-        <Border IsHitTestVisible="False" Margin="1" BorderThickness="1" CornerRadius="7">
+        <Border x:Name="OuterRim" IsHitTestVisible="False" Margin="1" BorderThickness="1">
             <Border.Background>
                 <LinearGradientBrush StartPoint="0.12,0" EndPoint="0.9,1">
                     <GradientStop Offset="0" Color="#24ECFAFF"/>
@@ -144,6 +149,7 @@
     $window.FindName('FrostGrain').Fill = $grain
     $wall = [pscustomobject]@{
         Window = $window
+        Shape = [CodexPrism.PrismWindowShape]::new($window.Content, $window.FindName('OuterRim'), $window.FindName('PrismRim'))
         Canvas = $window.FindName('WallCanvas')
         Aurora = $window.FindName('Aurora')
         Picture = $window.FindName('Picture')

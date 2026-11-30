@@ -59,7 +59,7 @@ test('deterministic plugin archive resolves its manifest, skill, assets and cont
   assert.deepEqual([...files.keys()].filter(name => name.startsWith(prefix)).map(name => name.slice(prefix.length)).sort(),
     [...runtimeFiles].sort());
   for (const path of ['src/PrismAutostart.ps1', 'src/PrismDock.ps1', 'src/PrismDockNative.cs',
-    'src/PrismDockTheme.ps1', 'src/PrismPanelControls.xaml', 'src/PrismPanelGlass.ps1', 'src/PrismWindowMotion.cs',
+    'src/PrismDockTheme.ps1', 'src/PrismPanelControls.xaml', 'src/PrismPanelGlass.ps1', 'src/PrismWindowMotion.cs', 'src/PrismWindowShape.cs',
     'src/PrismLibraryPicker.xaml', 'src/PrismPathPicker.ps1', 'src/PrismPathPicker.xaml', 'src/PrismPathEntries.cs']) {
     assert.ok(files.has(prefix + path), 'Missing window/startup component: ' + path);
   }
