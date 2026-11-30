@@ -4,13 +4,21 @@
 
 ## 使用
 
+**从 Codex 导入插件。** 在「自定义 → 插件 → 添加 → 上传插件压缩包」选择发布页的 `codex-wallpaper-prism.zip`，按页面提示安装并启用。在 Windows 桌面会话中选择 **Wallpaper Prism**，输入「打开壁纸控制面板」「把玻璃效果切换成虹彩棱镜」或「搜索我下载的风景壁纸」。插件包含本地控制面板、渲染和控制脚本。扫描 Steam 库需要 Node.js 22 或更高版本。[下载 Codex 插件包](https://github.com/LL-luobo/codex-wallpaper-prism/releases/latest)
+
+**从源码运行。**
+
 1. 打开 Windows Microsoft Store 版 Codex。播放 **场景** 或 **网页** 壁纸时，请同时运行 Steam 安装的 Wallpaper Engine。
 2. 克隆仓库或解压完整项目，双击根目录的 **Start-Prism.cmd**。扫描器需要 Node.js 22 或更高版本，窗口层使用系统的 Windows PowerShell 5.1 和 .NET Framework/WPF。
 3. 点 **Wallpaper Engine 壁纸库**，按标题或创意工坊 ID 搜索，选中壁纸并确认。库中也会列出 Wallpaper Engine 自带的项目。Steam 库在自定义位置时，可以手动选择 `steamapps\workshop\content\431960`。**使用当前壁纸**会重新读取 Wallpaper Engine 为 Monitor0 保存的项目。有多个屏幕时，也可以在库里单独选另一张。
-4. 选择 **Crisp**（清透）、**Crystal**（水晶）或 **Focus**（专注）。**壁纸强度**控制画面与 Codex 的混合比例，**壁纸模糊**只调节壁纸图像。阅读浅色文字时可以降低强度。
+4. 在 **玻璃预设** 中选择材质。**壁纸强度**控制画面与 Codex 的混合比例，**壁纸模糊**调节背景的柔和程度。手动调整会保留当前材质。
 5. 最小化控制面板可继续使用。再次双击启动器可找回面板。**暂停并恢复外观**可暂时关闭效果，关闭面板会退出程序。
 
 ## 实现与范围
+
+七种预设包括清透、水晶、专注、雾面磨砂、虹彩棱镜、烟色玻璃和长虹竖纹。下图使用同一幅内置壁纸与相同的示例界面，展示四种新增材质的默认参数。
+
+![四种玻璃材质对比](glass-materials.png)
 
 此仓库直接在 [原版 Wallpaper Prism](https://github.com/azwosile/agy-wallpaper-prism) 的代码和 Git 历史上开发。Codex 与 Antigravity 共用 `src/engine/scanner.mjs` 中的 Steam 库发现与项目读取逻辑。Codex 的 Windows 显示层根据应用包标识找到窗口，叠加可穿透点击的玻璃图层。输入、滚动和文本选择仍由 Codex 接收。
 
@@ -27,6 +35,8 @@
 控制面板保存偏好到 `%LOCALAPPDATA%\CodexWallpaperPrism\settings.json`。所选媒体留在原位置。启动器以当前用户权限运行，仅为本次 PowerShell 进程指定脚本执行策略。关闭程序即恢复原貌，无需重启 Codex。
 
 ## 检查与测试
+
+在仓库根目录运行 `node scripts/pack-codex-plugin.mjs` 可以重新生成 `dist/codex-wallpaper-prism.zip`。使用 `node --test tests/codex-plugin-package.test.mjs` 校验 ZIP 目录、资源和技能脚本。
 
 在项目目录打开 PowerShell，运行以下命令。第一条只报告检测到的 Codex 窗口。功能测试请在关闭控制面板后运行。
 

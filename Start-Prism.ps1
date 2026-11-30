@@ -13,6 +13,7 @@ $session = $null
 $script:enginePlayer = $null
 $wall = $null
 $timer = $null
+$commandServer = $null
 $signal = $null
 $gate = $null
 $ownsGate = $false
@@ -144,6 +145,68 @@ function Show-PrismControls {
     [void]$panel.Window.Activate()
 }
 
+function Set-PrismEnabled {
+    param([bool]$Enabled)
+    if ($script:enabled -eq $Enabled) { return }
+    if ($Enabled) {
+        $script:session = New-WindowSession
+    } else {
+        $script:session.Dispose()
+        $script:session = $null
+    }
+    $script:enabled = $Enabled
+    $panel.Start.IsEnabled = -not $Enabled
+    $panel.Stop.IsEnabled = $Enabled
+    Sync-Wallpaper
+}
+
+function Invoke-PrismPanelCommand {
+    param($Request)
+    switch ([string]$Request.action) {
+        'Status' { }
+        'Open' { Show-PrismControls }
+        'SetPreset' {
+            $name = [string]$Request.preset
+            $match = $presets.Values | Where-Object { $_.Id -eq $name -or $_.Label -eq $name } | Select-Object -First 1
+            if (-not $match) { throw '没有这个玻璃预设。请先列出可用预设。' }
+            $panel.Preset.SelectedValue = $match.Id
+        }
+        'Tune' {
+            $updates = @{}
+            foreach ($key in 'Strength','Blur') {
+                $property = $Request.PSObject.Properties[$key]
+                if (-not $property) { continue }
+                $slider = $panel.$key
+                $value = 0
+                if (-not [int]::TryParse([string]$property.Value, [ref]$value) -or $value -lt $slider.Minimum -or $value -gt $slider.Maximum) {
+                    throw "$key 应为 $($slider.Minimum) 到 $($slider.Maximum) 之间的整数。"
+                }
+                $updates[$key] = $value
+            }
+            if (-not $updates.Count) { throw '请选择壁纸强度或模糊数值。' }
+            foreach ($key in $updates.Keys) { $panel.$key.Value = $updates[$key] }
+        }
+        'UseWallpaper' {
+            $id = [string]$Request.wallpaperId
+            if ([string]::IsNullOrWhiteSpace($id)) { throw '需要指定壁纸库中的项目 ID。' }
+            $library = if ($settings.WorkshopRoot) { Get-PrismLibraryItems -WorkshopRoot $settings.WorkshopRoot } else { Get-PrismLibraryItems }
+            $matchesById = @($library | Where-Object { $_.Id -eq $id })
+            if ($matchesById.Count -ne 1) { throw '此 ID 未唯一匹配已下载的壁纸。请重新搜索壁纸库。' }
+            Select-LibraryWallpaper $matchesById[0]
+            Mark-SettingsChanged
+        }
+        'Current' { Select-SavedProject (Get-PrismCurrentWallpaperProject); Mark-SettingsChanged }
+        'Pause' { Set-PrismEnabled $false }
+        'Resume' { Set-PrismEnabled $true }
+        default { throw '不支持的壁纸操作。' }
+    }
+    return [ordered]@{
+        ok = $true; running = $true; processId = $PID; enabled = $script:enabled; visible = [bool]($session -and $session.Active)
+        source = $panel.SourceLabel.Text; preset = $settings.Preset; material = $settings.Material
+        strength = $settings.Strength; blur = $settings.Blur; notice = $script:notice
+    }
+}
+
 try {
     Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase
     Add-Type -Path (Join-Path $src 'PrismNative.cs')
@@ -160,6 +223,7 @@ try {
     . (Join-Path $src 'PrismSettings.ps1')
     . (Join-Path $src 'PrismLibrary.ps1')
     . (Join-Path $src 'PrismEngine.ps1')
+    . (Join-Path $src 'PrismCommands.ps1')
 
     $id = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
     $gate = [Threading.Mutex]::new($false, "Local\CodexWallpaperPrism.$id")
@@ -172,7 +236,7 @@ try {
         $script:notice = '已使用默认设置，原设置文件无法读取。'
     }
     $presets = Get-PrismPresets
-    $panel = New-PrismPanel
+    $panel = New-PrismPanel -Presets $presets
     $wall = New-PrismWallpaper -OnMediaError {
         param($message)
         $lastProject = $settings.ProjectPath
@@ -211,9 +275,11 @@ try {
         Select-WallpaperSource ''
     }
     $script:notice = $startupNotice
+    Set-PrismGlassMaterial -Wallpaper $wall -Material $settings.Material
     Set-PrismWallpaperBlur -Wallpaper $wall -Radius $settings.Blur
     Set-PrismWallpaperPlayback -Wallpaper $wall -Playing $false
-    $panel.Preset.SelectedItem = $settings.Preset
+    $panel.Preset.SelectedValue = $settings.Preset
+    if (-not $settings.Preset) { Set-PrismPanelCustomMaterial -Panel $panel -Material $settings.Material }
     $panel.Strength.Value = $settings.Strength
     $panel.Blur.Value = $settings.Blur
     $panel.Start.IsEnabled = $false
@@ -245,12 +311,16 @@ try {
         } catch { $script:notice = $_.Exception.Message }
     })
     $panel.Preset.Add_SelectionChanged({
-        if ($script:updating -or $panel.Preset.SelectedIndex -lt 0) { return }
+        param($sender, $eventArgs)
+        if ($script:updating -or $eventArgs.AddedItems.Count -eq 0) { return }
         $script:updating = $true
         try {
-            $key = [string]$panel.Preset.SelectedItem
-            $settings.Preset = $key
-            $settings.Strength, $settings.Blur = $presets[$key]
+            $preset = $eventArgs.AddedItems[0]
+            Set-PrismGlassMaterial -Wallpaper $wall -Material $preset.Material
+            $settings.Preset = $preset.Id
+            $settings.Material = $preset.Material
+            $settings.Strength = $preset.Strength
+            $settings.Blur = $preset.Blur
             $panel.Strength.Value = $settings.Strength
             $panel.Blur.Value = $settings.Blur
             Set-PrismWallpaperBlur -Wallpaper $wall -Radius $settings.Blur
@@ -263,33 +333,24 @@ try {
         $settings.Blur = [int]$panel.Blur.Value
         $settings.Preset = ''
         $panel.Preset.SelectedIndex = -1
+        Set-PrismPanelCustomMaterial -Panel $panel -Material $settings.Material
         Set-PrismWallpaperBlur -Wallpaper $wall -Radius $settings.Blur
         Mark-SettingsChanged
     }
     $panel.Strength.Add_ValueChanged($onSlider)
     $panel.Blur.Add_ValueChanged($onSlider)
-    $panel.Stop.Add_Click({
-        $script:enabled = $false
-        $script:session.Dispose()
-        $script:session = $null
-        $panel.Stop.IsEnabled = $false
-        $panel.Start.IsEnabled = $true
-        Sync-Wallpaper
-    })
+    $panel.Stop.Add_Click({ Set-PrismEnabled $false })
     $panel.Start.Add_Click({
-        try {
-            $script:session = New-WindowSession
-            $script:enabled = $true
-            $panel.Stop.IsEnabled = $true
-            $panel.Start.IsEnabled = $false
-            Sync-Wallpaper
-        } catch { $script:notice = $_.Exception.Message }
+        try { Set-PrismEnabled $true } catch { $script:notice = $_.Exception.Message }
     })
+    $commandServer = New-PrismCommandServer
+    $commandHandler = { param($request) Invoke-PrismPanelCommand $request }
     $timer = [Windows.Threading.DispatcherTimer]::new()
     $timer.Interval = [timespan]::FromMilliseconds(100)
     $timer.Add_Tick({
         try {
             if ($signal.WaitOne(0)) { Show-PrismControls }
+            Invoke-PrismCommandPoll -Server $commandServer -Handler $commandHandler
             Sync-Wallpaper
             if ($script:dirty -and ([datetime]::UtcNow - $script:lastEdit).TotalMilliseconds -ge 600) {
                 $script:dirty = $false
@@ -305,6 +366,7 @@ try {
     [void][Windows.MessageBox]::Show($_.Exception.Message, 'Codex Wallpaper Prism', 'OK', 'Error')
 } finally {
     if ($timer) { $timer.Stop() }
+    if ($commandServer) { Close-PrismCommandServer -Server $commandServer }
     Close-EnginePlayer
     if ($session) { $session.Dispose() }
     if ($wall) { Close-PrismWallpaper -Wallpaper $wall }

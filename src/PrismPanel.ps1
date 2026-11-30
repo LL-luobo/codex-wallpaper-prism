@@ -10,7 +10,28 @@
     if ($accepted) { return $dialog.FileName }
 }
 
+function Set-PrismPanelCustomMaterial {
+    param(
+        [Parameter(Mandatory)]$Panel,
+        [Parameter(Mandatory)][ValidateSet('classic','frost','prism','smoke','fluted')][string]$Material
+    )
+    if ($Material -eq 'classic') {
+        $label = '经典玻璃'
+        $hint = '沿用经典玻璃的斜向反光与细边高光。'
+    } else {
+        $materialPreset = $Panel.Preset.Items | Where-Object { $_.Material -eq $Material } | Select-Object -First 1
+        $label = $materialPreset.Label
+        $hint = $materialPreset.Description
+    }
+    $Panel.CustomPresetName.Text = "自定义 · $label"
+    $Panel.PresetDescription.Text = $hint
+    [Windows.Automation.AutomationProperties]::SetItemStatus($Panel.Preset, $Panel.CustomPresetName.Text)
+    [Windows.Automation.AutomationProperties]::SetHelpText($Panel.Preset, $hint)
+}
+
 function New-PrismPanel {
+    param($Presets = (Get-PrismPresets))
+
     $markup = @'
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
@@ -63,11 +84,28 @@ function New-PrismPanel {
             <WrapPanel><Button x:Name="Browse" Content="选择本地文件…" Margin="0,0,8,0"/><Button x:Name="BuiltIn" Content="内置极光"/></WrapPanel>
             <Border Style="{StaticResource Divider}"/>
             <Grid>
-                <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="136"/></Grid.ColumnDefinitions>
+                <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="164"/></Grid.ColumnDefinitions>
                 <TextBlock Text="玻璃预设" FontSize="15" FontWeight="SemiBold" VerticalAlignment="Center"/>
-                <ComboBox x:Name="Preset" Grid.Column="1" Height="30" Padding="7,2" VerticalContentAlignment="Center" Foreground="#142421" AutomationProperties.Name="玻璃预设"/>
+                <Grid Grid.Column="1">
+                    <ComboBox x:Name="Preset" Height="30" Padding="7,2" VerticalContentAlignment="Center" Foreground="#142421"
+                              DisplayMemberPath="Label" SelectedValuePath="Id" TextSearch.TextPath="Label" AutomationProperties.Name="玻璃预设"/>
+                    <TextBlock x:Name="CustomPresetName" Text="自定义" Margin="10,0,25,0" Foreground="#142421"
+                               VerticalAlignment="Center" IsHitTestVisible="False" TextTrimming="CharacterEllipsis">
+                        <TextBlock.Style>
+                            <Style TargetType="TextBlock">
+                                <Setter Property="Visibility" Value="Collapsed"/>
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding ElementName=Preset, Path=SelectedIndex}" Value="-1">
+                                        <Setter Property="Visibility" Value="Visible"/>
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </TextBlock.Style>
+                    </TextBlock>
+                </Grid>
             </Grid>
-            <Grid Margin="0,14,0,0">
+            <TextBlock x:Name="PresetDescription" Margin="0,6,0,0" FontSize="13" Foreground="{StaticResource Muted}" TextWrapping="Wrap"/>
+            <Grid Margin="0,8,0,0">
                 <Grid.ColumnDefinitions><ColumnDefinition Width="86"/><ColumnDefinition/><ColumnDefinition Width="46"/></Grid.ColumnDefinitions>
                 <Grid.RowDefinitions><RowDefinition Height="32"/><RowDefinition Height="32"/></Grid.RowDefinitions>
                 <TextBlock Text="壁纸强度" VerticalAlignment="Center"/>
@@ -89,13 +127,22 @@ function New-PrismPanel {
 '@
     $window = [Windows.Markup.XamlReader]::Parse($markup)
     $panel = [ordered]@{ Window = $window }
-    foreach ($name in 'Start','Stop','BuiltIn','Browse','Library','CurrentWallpaper','Preset','Strength','Blur','SourceLabel','Status') {
+    foreach ($name in 'Start','Stop','BuiltIn','Browse','Library','CurrentWallpaper','Preset','CustomPresetName','PresetDescription','Strength','Blur','SourceLabel','Status') {
         $panel[$name] = $window.FindName($name)
     }
-    foreach ($name in 'Crisp','Crystal','Focus') {
-        [void]$panel.Preset.Items.Add($name)
+    foreach ($preset in $Presets.Values) {
+        [void]$panel.Preset.Items.Add($preset)
     }
-    $panel.Preset.SelectedIndex = 1
+    $presetDescription = $panel.PresetDescription
+    $panel.Preset.Add_SelectionChanged({
+        param($sender, $eventArgs)
+        $item = $sender.SelectedItem
+        if ($null -eq $item) { return }
+        $presetDescription.Text = $item.Description
+        [Windows.Automation.AutomationProperties]::SetItemStatus($sender, $item.Label)
+        [Windows.Automation.AutomationProperties]::SetHelpText($sender, $item.Description)
+    }.GetNewClosure())
+    $panel.Preset.SelectedValue = 'Crystal'
 
     $strengthDisplay = $window.FindName('StrengthDisplay')
     $blurDisplay = $window.FindName('BlurDisplay')

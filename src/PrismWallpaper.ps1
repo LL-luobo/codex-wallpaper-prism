@@ -50,6 +50,66 @@
             </Viewbox>
             <Image x:Name="Picture" Stretch="UniformToFill" Visibility="Collapsed"/>
         </Grid>
+        <!-- Material layers stay separate from WallCanvas and its media-only blur. -->
+        <Grid x:Name="FrostGlass" Visibility="Collapsed">
+            <Grid.Background>
+                <RadialGradientBrush Center="0.5,0.54" GradientOrigin="0.5,0.54" RadiusX="0.67" RadiusY="0.69">
+                    <GradientStop Offset="0" Color="#29D8ECF1"/>
+                    <GradientStop Offset="0.6" Color="#48D6EAF1"/>
+                    <GradientStop Offset="0.9" Color="#A1EDF6F7"/>
+                    <GradientStop Offset="1" Color="#CBF8FBFF"/>
+                </RadialGradientBrush>
+            </Grid.Background>
+            <Rectangle x:Name="FrostGrain" Opacity="0.20" RenderOptions.BitmapScalingMode="NearestNeighbor"/>
+        </Grid>
+        <Grid x:Name="PrismaticGlass" Visibility="Collapsed">
+            <Grid.Background>
+                <LinearGradientBrush StartPoint="0.02,0.02" EndPoint="0.93,0.86">
+                    <GradientStop Offset="0" Color="#790CC4D9"/>
+                    <GradientStop Offset="0.18" Color="#24419CFF"/>
+                    <GradientStop Offset="0.32" Color="#29A376FC"/>
+                    <GradientStop Offset="0.38" Color="#91E5A1F4"/>
+                    <GradientStop Offset="0.425" Color="#72FCDEBA"/>
+                    <GradientStop Offset="0.48" Color="#4599F0EB"/>
+                    <GradientStop Offset="0.58" Color="#006EDBFF"/>
+                    <GradientStop Offset="1" Color="#73536DDD"/>
+                </LinearGradientBrush>
+            </Grid.Background>
+            <Border BorderThickness="3" CornerRadius="7">
+                <Border.BorderBrush>
+                    <LinearGradientBrush StartPoint="0,0.1" EndPoint="1,0.9">
+                        <GradientStop Offset="0" Color="#D488FFFF"/>
+                        <GradientStop Offset="0.36" Color="#E5FFA6EF"/>
+                        <GradientStop Offset="0.57" Color="#AFFFDBA0"/>
+                        <GradientStop Offset="0.82" Color="#D984D8FF"/>
+                        <GradientStop Offset="1" Color="#BCC997FA"/>
+                    </LinearGradientBrush>
+                </Border.BorderBrush>
+            </Border>
+        </Grid>
+        <Rectangle x:Name="SmokeGlass" Visibility="Collapsed">
+            <Rectangle.Fill>
+                <RadialGradientBrush Center="0.40,0.32" GradientOrigin="0.39,0.29" RadiusX="0.88" RadiusY="0.89">
+                    <GradientStop Offset="0" Color="#59414A52"/>
+                    <GradientStop Offset="0.55" Color="#871E252C"/>
+                    <GradientStop Offset="0.85" Color="#B60E141B"/>
+                    <GradientStop Offset="1" Color="#DC0E1016"/>
+                </RadialGradientBrush>
+            </Rectangle.Fill>
+        </Rectangle>
+        <Rectangle x:Name="FlutedGlass" Visibility="Collapsed">
+            <Rectangle.Fill>
+                <LinearGradientBrush MappingMode="Absolute" StartPoint="0,0" EndPoint="24,0" SpreadMethod="Repeat">
+                    <GradientStop Offset="0" Color="#94607186"/>
+                    <GradientStop Offset="0.11" Color="#D5DAF4FD"/>
+                    <GradientStop Offset="0.29" Color="#6AB5D8ED"/>
+                    <GradientStop Offset="0.57" Color="#0C98BECE"/>
+                    <GradientStop Offset="0.81" Color="#44394755"/>
+                    <GradientStop Offset="0.95" Color="#81516176"/>
+                    <GradientStop Offset="1" Color="#94607186"/>
+                </LinearGradientBrush>
+            </Rectangle.Fill>
+        </Rectangle>
         <Border IsHitTestVisible="False" Margin="1" BorderThickness="1" CornerRadius="7">
             <Border.Background>
                 <LinearGradientBrush StartPoint="0.12,0" EndPoint="0.9,1">
@@ -71,11 +131,29 @@
 </Window>
 '@
     $window = [Windows.Markup.XamlReader]::Parse($markup)
+    # One repeatable grayscale tile produces grain without a per-frame noise generator.
+    $noise = [byte[]]::new(64 * 64)
+    [Random]::new(431960).NextBytes($noise)
+    $tile = [Windows.Media.Imaging.BitmapSource]::Create(64,64,96,96,[Windows.Media.PixelFormats]::Gray8,$null,$noise,64)
+    $tile.Freeze()
+    $grain = [Windows.Media.ImageBrush]::new($tile)
+    $grain.ViewportUnits = 'Absolute'
+    $grain.Viewport = [Windows.Rect]::new(0,0,64,64)
+    $grain.TileMode = 'Tile'
+    $grain.Freeze()
+    $window.FindName('FrostGrain').Fill = $grain
     $wall = [pscustomobject]@{
         Window = $window
         Canvas = $window.FindName('WallCanvas')
         Aurora = $window.FindName('Aurora')
         Picture = $window.FindName('Picture')
+        Material = 'classic'
+        MaterialLayers = @{
+            frost = $window.FindName('FrostGlass')
+            prism = $window.FindName('PrismaticGlass')
+            smoke = $window.FindName('SmokeGlass')
+            fluted = $window.FindName('FlutedGlass')
+        }
         Media = $null
         Mode = 'Aurora'
         Playing = $false
@@ -104,6 +182,19 @@
         [void]$wall.Clocks.Add($clock)
     }
     return $wall
+}
+
+function Set-PrismGlassMaterial {
+    param(
+        [Parameter(Mandatory)]$Wallpaper,
+        [Parameter(Mandatory)][ValidateSet('classic','frost','prism','smoke','fluted')][string]$Material
+    )
+    if ($Wallpaper.Closed -or $Wallpaper.Material -eq $Material) { return }
+    $previous = $Wallpaper.MaterialLayers[$Wallpaper.Material]
+    if ($previous) { $previous.Visibility = 'Collapsed' }
+    $Wallpaper.Material = $Material.ToLowerInvariant()
+    $next = $Wallpaper.MaterialLayers[$Wallpaper.Material]
+    if ($next) { $next.Visibility = 'Visible' }
 }
 
 function Set-PrismWallpaperBlur {

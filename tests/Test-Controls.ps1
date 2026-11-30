@@ -52,7 +52,7 @@ $driver.Add_Tick({
         $click = [Windows.RoutedEventArgs]::new([Windows.Controls.Button]::ClickEvent)
         switch ($run.Stage) {
             0 {
-                if ($preset.SelectedItem -ne 'Crystal' -or $strength.Value -ne 20) { throw 'Default config was not applied.' }
+                if ($preset.SelectedValue -ne 'Crystal' -or $strength.Value -ne 20) { throw 'Default config was not applied.' }
                 if ($Workshop) {
                     $run.Limit = [datetime]::UtcNow.AddSeconds(35)
                     $pickerDriver.Start()
@@ -62,12 +62,14 @@ $driver.Add_Tick({
                         throw 'The selected Workshop entry did not reach the main playback controller.'
                     }
                 }
-                $preset.SelectedItem = 'Crisp'
+                $preset.SelectedValue = 'Crisp'
                 if ($strength.Value -ne 10 -or $blur.Value -ne 0) { throw 'The preset did not change both sliders.' }
                 $stop.RaiseEvent($click)
                 if (-not $start.IsEnabled -or $stop.IsEnabled) { throw 'Pause did not release the overlay.' }
                 $start.RaiseEvent($click)
                 if ($start.IsEnabled -or -not $stop.IsEnabled) { throw 'Resume did not recreate the session.' }
+                $preset.SelectedValue = 'Fluted'
+                if ($strength.Value -ne 26 -or $blur.Value -ne 3) { throw 'Fluted defaults were not applied.' }
                 $strength.Value = 25
                 if ($preset.SelectedIndex -ne -1) { throw 'A custom blend was labeled as a preset.' }
                 $run.Stage = 1
@@ -75,14 +77,14 @@ $driver.Add_Tick({
             1 {
                 if (-not [IO.File]::Exists($testFile)) { return }
                 $firstSave = [IO.File]::ReadAllText($testFile) | ConvertFrom-Json
-                if ($firstSave.Strength -ne 25) { throw 'First preference save failed.' }
-                $preset.SelectedItem = 'Focus'
+                if ($firstSave.Strength -ne 25 -or $firstSave.Material -ne 'fluted') { throw 'Slider edit lost its glass material.' }
+                $preset.SelectedValue = 'Prism'
                 $run.Stage = 2
             }
             2 {
                 $saved = [IO.File]::ReadAllText($testFile) | ConvertFrom-Json
-                if ($saved.Preset -ne 'Focus') { return }
-                if ($saved.Strength -ne 6 -or $saved.Blur -ne 22) { throw 'Saved config is inconsistent.' }
+                if ($saved.Preset -ne 'Prism') { return }
+                if ($saved.Strength -ne 28 -or $saved.Blur -ne 4 -or $saved.Material -ne 'prism') { throw 'Saved config is inconsistent.' }
                 $run.Finished = $true
                 $driver.Stop()
                 $window.Close()
@@ -101,7 +103,7 @@ try {
     if (-not $run.Finished) { throw 'The panel did not open. Close the other running Prism instance and retry.' }
     . (Join-Path $root 'src/PrismSettings.ps1')
     $loaded = Read-PrismSettings $testFile
-    if ($loaded.Preset -ne 'Focus' -or $loaded.Strength -ne 6) { throw 'Preferences did not round-trip.' }
+    if ($loaded.Preset -ne 'Prism' -or $loaded.Material -ne 'prism') { throw 'Preferences did not round-trip.' }
     if ($Workshop -and $loaded.ProjectPath -ne $pick.Item.ProjectPath) { throw 'The selected Workshop project was not persisted.' }
     'PASS: production startup, preset selection, pause/resume, custom sliders, first and repeat saves, preference reload, and clean exit.'
 } finally {

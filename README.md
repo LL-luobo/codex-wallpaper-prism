@@ -2,7 +2,7 @@
 
 ## Codex 桌面版（Windows）
 
-双击 **Start-Prism.cmd**，在 **Wallpaper Engine 壁纸库** 中直接挑选 Steam 已下载的壁纸。首次启动优先使用 Wallpaper Engine 为主屏保存的壁纸。原项目的 Steam 扫描器负责查找创意工坊文件，Windows 显示层把动态画面和玻璃效果叠在 Codex 窗口上。[使用说明](docs/Codex-Windows.md)
+在 Codex 的 **插件 → 添加 → 上传插件压缩包** 中导入 [Wallpaper Prism 插件 ZIP](https://github.com/LL-luobo/codex-wallpaper-prism/releases/latest/download/codex-wallpaper-prism.zip)。启用后可以直接说「把玻璃效果切换成虹彩棱镜」或「搜索我下载的风景壁纸」。也可双击源码中的 **Start-Prism.cmd** 打开控制面板。首次启动优先使用 Wallpaper Engine 为主屏保存的壁纸。[使用说明与材质预览](docs/Codex-Windows.md)
 
 ## 上游 Antigravity 版本
 

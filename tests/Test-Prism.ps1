@@ -58,13 +58,18 @@ try {
     Save-PrismSettings -File $tempConfig -Settings $settings
     $reloaded = Read-PrismSettings -File $tempConfig
     Assert-PrismTest (($reloaded.Strength -eq 31) -and ($reloaded.Path -eq $tempImage) -and ($reloaded.Preset -eq '')) 'Custom settings must round-trip without claiming a named preset.'
+    $settings.Remove('Material')
+    Save-PrismSettings $tempConfig $settings
+    $legacy = Read-PrismSettings $tempConfig
+    Assert-PrismTest ($legacy.Material -eq 'classic' -and $legacy.Strength -eq 31 -and $legacy.Path -eq $tempImage) 'A legacy custom blend must retain its classic surface and wallpaper.'
 
     $panel = New-PrismPanel
     foreach ($name in 'Window','Start','Stop','BuiltIn','Browse','Preset','Strength','Blur','SourceLabel','Status') {
         Assert-PrismTest ($null -ne $panel.$name) "Missing panel control: $name"
     }
-    foreach ($preset in 'Crisp','Crystal','Focus') {
-        Assert-PrismTest ($panel.Preset.Items.Contains($preset)) "Missing preset: $preset"
+    foreach ($preset in 'Crisp','Crystal','Focus','Frost','Prism','Smoke','Fluted') {
+        $panel.Preset.SelectedValue = $preset
+        Assert-PrismTest ($panel.Preset.SelectedItem.Id -eq $preset) "Missing preset: $preset"
     }
     $panel.Strength.Value = 21
     $panel.Blur.Value = 7
