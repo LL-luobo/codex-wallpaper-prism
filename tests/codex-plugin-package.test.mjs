@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { dirname, join, relative } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { inflateRawSync } from 'node:zlib';
@@ -94,10 +94,15 @@ test('deterministic plugin archive resolves its manifest, skill, assets and cont
       const log = join(scratch, 'codex-calls.txt');
       if (!cli) writeFileSync(stub, "[IO.File]::AppendAllText($env:PRISM_INSTALL_LOG, ($args -join '|') + [Environment]::NewLine)\nexit 0\n");
       const options = { cwd: repo, encoding: 'utf8', windowsHide: true, timeout: 60000, env: {
-        ...process.env, CODEX_HOME: home, PRISM_INSTALL_MARKET: local, PRISM_INSTALL_CLI: cli || stub, PRISM_INSTALL_LOG: log,
+        ...process.env, CODEX_HOME: home, PRISM_INSTALL_MARKET: relative(repo, local), PRISM_INSTALL_STUB: relative(repo, stub), PRISM_INSTALL_LOG: log,
       } };
-      const install = () => execFileSync('powershell.exe', ['-NoProfile', '-Command',
-        '& npm.cmd run install:local -- -MarketplaceRoot $env:PRISM_INSTALL_MARKET -CodexCli $env:PRISM_INSTALL_CLI; exit $LASTEXITCODE'], options);
+      if (cli) {
+        const pathKey = Object.keys(options.env).find(key => key.toLowerCase() === 'path') || 'PATH';
+        options.env[pathKey] = dirname(cli) + ';' + (options.env[pathKey] || '');
+      }
+      const command = '& npm.cmd run install:local -- -MarketplaceRoot $env:PRISM_INSTALL_MARKET' +
+        (cli ? '' : ' -CodexCli $env:PRISM_INSTALL_STUB') + '; exit $LASTEXITCODE';
+      const install = () => execFileSync('powershell.exe', ['-NoProfile', '-Command', command], options);
       install();
       const catalog = JSON.parse(readFileSync(join(local, '.agents/plugins/marketplace.json'), 'utf8'));
       assert.equal(catalog.name, market);
