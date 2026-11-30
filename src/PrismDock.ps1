@@ -28,7 +28,6 @@ function New-PrismDock {
         Chip = $chip; Button = $chip.FindName('PrismEntry'); Panel = $Panel; Glass = $glass
         ChipHandle = $chipHandle; PanelHandle = $panelHandle; Target = [IntPtr]::Zero
         Requested = $false; Disposed = $false; FocusOnOpen = $false; Dialog = $null
-        MotionSuppressed = $false; MotionHidden = $false
         Dialogs = [Collections.Generic.List[object]]::new()
         LastSearch = [datetime]::MinValue; SearchTarget = [IntPtr]::Zero
     }
@@ -74,12 +73,7 @@ function Initialize-PrismDockDialog {
     $surface = [pscustomobject]@{ Window=$Window; Glass=(New-PrismPanelGlass -Window $Window) }
     $dock.Dialogs.Add($surface)
     $dock.Dialog = $Window
-    if ($dock.MotionHidden) {
-        $Window.Opacity = 0
-        $Window.IsHitTestVisible = $false
-    }
     $Window.Add_Loaded({
-        if ($dock.MotionHidden) { return }
         $layout = [CodexPrism.PrismDockNative]::GetLayout($dock.Target, $false)
         if ($null -ne $layout) {
             $handle = [Windows.Interop.WindowInteropHelper]::new($Window).Handle
@@ -110,25 +104,6 @@ function Hide-PrismDock {
     }
 }
 
-function Set-PrismDockMotion {
-    param([Parameter(Mandatory)]$Dock, [bool]$Suppressed)
-    if ($Dock.Disposed) { return }
-    $Dock.MotionSuppressed = $Suppressed
-    if ($Suppressed -and -not $Dock.MotionHidden) {
-        $Dock.MotionHidden = $true
-        # Hide() would unwind ShowDialog() and discard a user's in-progress choice.
-        Set-PrismDockSurfacesVisible -Dock $Dock -Visible $false
-    }
-}
-
-function Set-PrismDockSurfacesVisible {
-    param($Dock, [bool]$Visible)
-    foreach ($surfaceWindow in (@($Dock.Chip, $Dock.Panel.Window) + @($Dock.Dialogs | ForEach-Object Window))) {
-        $surfaceWindow.IsHitTestVisible = $Visible
-        $surfaceWindow.Opacity = [double]$Visible
-    }
-}
-
 function Update-PrismDock {
     param([Parameter(Mandatory)]$Dock, [IntPtr]$Target = [IntPtr]::Zero, [IntPtr]$Overlay = [IntPtr]::Zero)
     if ($Dock.Disposed) { return }
@@ -142,7 +117,6 @@ function Update-PrismDock {
         $Target = $Dock.SearchTarget
     }
     $Dock.Target = $Target
-    if ($Dock.MotionSuppressed) { return }
     $modal = $Dock.Dialog -and $Dock.Dialog.IsVisible
     $layout = [CodexPrism.PrismDockNative]::GetLayout($Target, -not $modal)
     Set-PrismDockLayout -Dock $Dock -Layout $layout -Overlay $Overlay
@@ -150,7 +124,6 @@ function Update-PrismDock {
 
 function Set-PrismDockLayout {
     param([Parameter(Mandatory)]$Dock, $Layout, [IntPtr]$Overlay = [IntPtr]::Zero)
-    if ($Dock.MotionSuppressed) { return }
     if ($null -eq $layout) {
         # Closing the outer picker also closes its owned directory picker.
         if ($Dock.Dialogs.Count) { $Dock.Dialogs[0].Window.Close() }
@@ -178,17 +151,11 @@ function Set-PrismDockLayout {
                 $anchor = $dialogHandle
             }
         }
+        if ($Dock.FocusOnOpen) {
+            $Dock.FocusOnOpen = $false
+            [void]$window.Activate()
+        }
     } elseif ($window.IsVisible) { Hide-PrismDock $Dock }
-    # Reveal only after every open surface occupies its new host-relative bounds.
-    if ($Dock.MotionHidden) {
-        Set-PrismDockSurfacesVisible -Dock $Dock -Visible $true
-        $Dock.MotionHidden = $false
-    }
-    if ($Dock.Requested -and $Dock.FocusOnOpen) {
-        $Dock.FocusOnOpen = $false
-        if ($Dock.Dialog -and $Dock.Dialog.IsVisible) { [void]$Dock.Dialog.Activate() }
-        else { [void]$window.Activate() }
-    }
 }
 
 function Close-PrismDock {

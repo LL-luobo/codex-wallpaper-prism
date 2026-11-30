@@ -130,7 +130,7 @@ try {
     }
     $picker = New-PrismLibraryPickerView -Owner $dock.Panel.Window
     if ($dock.Dialog -ne $picker.Window) { throw 'The library picker did not attach to its flyout owner.' }
-    $pickerProbe = @{ Visible=$false; Inside=$false; Hit=$false; Nested=$false; Returned=$false; Motion=$false }
+    $pickerProbe = @{ Visible=$false; Inside=$false; Hit=$false; Nested=$false; Returned=$false }
     [void]$picker.Window.Dispatcher.BeginInvoke([action]{
         try {
             Update-TestDock
@@ -150,16 +150,6 @@ try {
                     $pickerProbe.Nested = $dock.Dialog -eq $nested -and $dock.Dialogs.Count -eq 2 -and
                         $nestedSurface.Glass.Crop.Visual -eq $backdrop.Canvas -and
                         $nested.Resources['PrismPanelPalette'] -eq 'Dark/frost'
-                    Set-PrismDockMotion $dock $true
-                    Update-TestDock
-                    $inMotion = $dock.Requested -and $dock.Dialog -eq $nested -and $nested.IsVisible -and
-                        -not $nested.IsHitTestVisible -and $nested.Opacity -eq 0 -and
-                        $picker.Window.Opacity -eq 0 -and $dock.Chip.Opacity -eq 0 -and $dock.Panel.Window.Opacity -eq 0
-                    Set-PrismDockMotion $dock $false
-                    $stillHidden = $nested.Opacity -eq 0
-                    Update-TestDock
-                    $pickerProbe.Motion = $inMotion -and $stillHidden -and $nested.IsVisible -and
-                        $nested.IsHitTestVisible -and $nested.Opacity -eq 1 -and $dock.Dialog -eq $nested
                 } finally { $nested.Close() }
             }, [Windows.Threading.DispatcherPriority]::ApplicationIdle)
             [void]$nested.ShowDialog()
@@ -170,7 +160,7 @@ try {
     if (-not $pickerProbe.Visible -or -not $pickerProbe.Inside -or ($Live -and -not $pickerProbe.Hit)) {
         throw 'The modal library picker was not visible, interactive and contained in the host.'
     }
-    if (-not $pickerProbe.Nested -or -not $pickerProbe.Motion -or -not $pickerProbe.Returned -or $dock.Dialogs.Count) {
+    if (-not $pickerProbe.Nested -or -not $pickerProbe.Returned -or $dock.Dialogs.Count) {
         throw 'A nested picker lost its glass, modal registration or owner on return.'
     }
     $picker = $null

@@ -18,10 +18,10 @@ public static class MotionProbe {
     [DllImport("user32")] private static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint pid);
     [DllImport("user32")] public static extern bool IsZoomed(IntPtr hwnd);
     [DllImport("user32")] private static extern bool IsWindowVisible(IntPtr hwnd);
-    [DllImport("dwmapi", EntryPoint="DwmGetWindowAttribute")] private static extern int GetCloak(IntPtr hwnd, int attr, out int value, int size);
-    public static bool Hidden(IntPtr hwnd) {
-        int cloak;
-        return !IsWindowVisible(hwnd) || (GetCloak(hwnd,14,out cloak,4)==0 && cloak!=0);
+    [DllImport("dwmapi", EntryPoint="DwmGetWindowAttribute")] private static extern int GetCloaked(IntPtr hwnd, int attr, out int value, int size);
+    public static bool Presented(IntPtr hwnd) {
+        int flags;
+        return IsWindowVisible(hwnd) && GetCloaked(hwnd, 14, out flags, 4) == 0 && flags == 0;
     }
     [DllImport("user32")] public static extern IntPtr SetThreadDpiAwarenessContext(IntPtr ctx);
     [DllImport("user32")] private static extern bool GetWindowRect(IntPtr hwnd, out Rect r);
@@ -88,26 +88,15 @@ try {
         }
         $target = [Windows.Interop.WindowInteropHelper]::new($sample).Handle
         $overlay = [Windows.Interop.WindowInteropHelper]::new($mirror).Handle
-        $driver = @{ Watcher=$null; Attempts=0; ExposedEarly=$false }
         $watcher = [CodexPrism.PrismWindowMotion]::new([Action]{
-            if ($driver.Watcher.SuppressSurfaces) { return }
             $bounds = [MotionProbe]::Bounds($target,$true)
-            if ($driver.Attempts -lt 3) {
-                $driver.Attempts++
-                if (-not [MotionProbe]::Hidden($overlay)) { $driver.ExposedEarly = $true }
-                # A failed or incomplete layout must be retried underneath the cloak.
-                if ($driver.Attempts -eq 1) { throw 'Test layout interrupted.' }
-                if ($driver.Attempts -eq 2) { [MotionProbe]::Move($overlay,$bounds.Left + 4,$bounds.Top); return }
-            }
             [MotionProbe]::Move($overlay,$bounds.Left,$bounds.Top)
-        }.GetNewClosure(), [IntPtr[]]@($overlay))
-        $driver.Watcher = $watcher
+        }.GetNewClosure())
         $watcher.Watch($target)
     }
     $origin = [MotionProbe]::Bounds($target,$false)
     $lastX = $origin.Left; $lastY = $origin.Top
     $times = @()
-    $hideTimes = @()
     foreach ($step in 1..24) {
         $before = [MotionProbe]::Bounds($target,$false)
         if ($lastX -ne $before.Left -or $lastY -ne $before.Top) { throw 'Another move started; releasing the window.' }
@@ -119,12 +108,10 @@ try {
         $expectedX = $oldFrame.Left + $lastX - $before.Left
         $expectedY = $oldFrame.Top + $lastY - $before.Top
         $aligned = $false
-        $firstHidden = $null
         do {
-            $hidden = [MotionProbe]::Hidden($overlay)
-            if ($hidden -and $null -eq $firstHidden) { $firstHidden = $clock.Elapsed.TotalMilliseconds }
+            if (-not [MotionProbe]::Presented($overlay)) { throw 'Wallpaper disappeared during a window move.' }
             $actual = [MotionProbe]::Bounds($overlay,$false)
-            $aligned = -not $hidden -and $actual.Left -eq $expectedX -and $actual.Top -eq $expectedY
+            $aligned = $actual.Left -eq $expectedX -and $actual.Top -eq $expectedY
             if ($aligned -and $Live -and $WithSettings) {
                 $layout = [CodexPrism.PrismDockNative]::GetLayout($target,$false)
                 $panelRect = [MotionProbe]::Bounds($panelHandle,$false)
@@ -135,24 +122,18 @@ try {
             if ($aligned) { break }
             Pump-MotionMessages
             [Threading.Thread]::Sleep(1)
-        } while ($clock.ElapsedMilliseconds -lt 750)
+        } while ($clock.ElapsedMilliseconds -lt 450)
         if (-not $aligned) {
             $frameBounds = [MotionProbe]::Bounds($target,$true)
             throw "Step $step expected ($expectedX,$expectedY), host frame ($($frameBounds.Left),$($frameBounds.Top)), wallpaper ($($actual.Left),$($actual.Top))."
         }
         $times += $clock.Elapsed.TotalMilliseconds
-        if ($null -ne $firstHidden) { $hideTimes += $firstHidden }
         if ($watcher) { $watcher.Watch($target) }
     }
     $sorted = @($times | Sort-Object)
     $median = $sorted[[int]($sorted.Count/2)]
-    if (-not $Live -and ($driver.Attempts -ne 3 -or $driver.ExposedEarly)) {
-        throw 'The wallpaper was shown before its failed and mispositioned layouts were repaired.'
-    }
-    if (-not $MeasureOnly -and ($hideTimes.Count -ne $times.Count -or $sorted[22] -gt 320)) {
-        throw ('Expected every move to hide then restore at the new bounds; hidden {0}/{1}, p95 restoration {2:N1} ms.' -f $hideTimes.Count,$times.Count,$sorted[22])
-    }
-    '{0} moves, {1} observed hidden intervals, median restoration {2:N1} ms, p95 {3:N1} ms.' -f $times.Count,$hideTimes.Count,$median,$sorted[22]
+    if (-not $MeasureOnly -and $median -ge 70) { throw ('Motion still runs at the old polling cadence: {0:N1} ms median.' -f $median) }
+    '{0} window moves, median alignment {1:N1} ms, p95 {2:N1} ms.' -f $times.Count,$median,$sorted[22]
 } finally {
     if ($origin -and $null -ne $lastX) {
         $current = [MotionProbe]::Bounds($target,$false)

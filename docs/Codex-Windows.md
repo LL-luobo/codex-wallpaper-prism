@@ -38,7 +38,7 @@
 
 控制面板也支持单独选本地图片、视频或内置极光。玻璃反光、边缘高光和壁纸模糊作用于整窗。本版没有逐气泡磨砂或网页壁纸鼠标交互。
 
-快速移动或缩放时，Prism 会暂时收起壁纸、标题栏按钮和设置浮层。等 Codex 停稳，Prism 先按新位置、尺寸和屏幕缩放比例对齐，再一起显示。如果在壁纸库里选到一半，回来时仍能继续选择。
+拖动或缩放时，Prism 根据 Codex 窗口的位置变化同步移动壁纸、标题栏按钮和已打开的设置浮层。壁纸会持续显示。快速折返时，图层可能短暂落后于窗口。
 
 浮动窗口会沿宿主的圆角裁剪壁纸和玻璃边框，最大化时恢复直角。其他应用遮住 Codex 时，图层跟随 Codex 的窗口顺序。最小化 Codex 或切换到没有 Codex 窗口的虚拟桌面时，图层隐藏并暂停播放。「始终置顶」模式需要先关闭。
 
@@ -60,7 +60,6 @@ powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\tests\Test-PathPi
 powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\tests\Test-Autostart.ps1
 powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\tests\Test-PanelGlass.ps1
 powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\tests\Test-WindowMotion.ps1
-powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\tests\Test-FastDrag.ps1
 powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\tests\Test-WindowShape.ps1
 ```
 

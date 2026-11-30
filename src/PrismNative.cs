@@ -169,14 +169,6 @@ namespace CodexPrism
             return reason;
         }
 
-        public void SuspendForMotion()
-        {
-            if (disposed) return;
-            if (GetCurrentThreadId() != nativeThread) throw new InvalidOperationException("Call on the wallpaper UI thread.");
-            HideWallpaper();
-            Active = false;
-        }
-
         private void HideWallpaper()
         {
             if (IsWindowVisible(wallpaper))

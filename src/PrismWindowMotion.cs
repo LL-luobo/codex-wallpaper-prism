@@ -1,278 +1,139 @@
 using System;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
-using System.Threading;
 using System.Windows.Threading;
 
 namespace CodexPrism
 {
-    // The event pump is independent of the media/settings dispatcher: Steam scans and
-    // WPF layout must not leave a detached wallpaper visible during a native move.
+    // WinEvents run out of process. The callback only schedules work on our renderer's dispatcher.
     public sealed class PrismWindowMotion : IDisposable
     {
         private const uint LocationChanged = 0x800B, MoveStart = 0x000A, MoveEnd = 0x000B;
-        private const int SettleMs = 85;
-        private static readonly uint OwnProcess = (uint)Process.GetCurrentProcess().Id;
-        private readonly Dispatcher renderer = Dispatcher.CurrentDispatcher;
-        private readonly Action align;
-        private readonly IntPtr[] surfaces;
+        private readonly Dispatcher dispatcher = Dispatcher.CurrentDispatcher;
         private readonly WinEventProc callback;
-        private readonly Thread thread;
-        private readonly object gate = new object();
-        private Dispatcher observer;
-        private DispatcherTimer timer;
+        private readonly Action align;
+        private readonly DispatcherTimer moving;
         private IntPtr locationHook, dragHook;
-        private uint targetThread;
+        private DispatcherOperation pending;
         private Rect lastBounds;
-        private bool hasBounds, moveLoop;
-        private long lastChange;
-        private IntPtr target;
-        private bool suppressed, queued, needsLayout, disposed;
-        private readonly bool[] cloaked;
-        private int revision;
-        public IntPtr Target { get { lock (gate) return target; } }
-        public bool SuppressSurfaces { get { lock (gate) return suppressed; } }
+        private bool hasBounds, dragging, disposed;
+        private long lastMotion;
+        public IntPtr Target { get; private set; }
 
-        public PrismWindowMotion(Action alignSurfaces) : this(alignSurfaces, new IntPtr[0]) {}
-
-        public PrismWindowMotion(Action alignSurfaces, IntPtr[] ownedSurfaces)
+        public PrismWindowMotion(Action alignSurfaces)
         {
             if (alignSurfaces == null) throw new ArgumentNullException("alignSurfaces");
-            if (ownedSurfaces == null) throw new ArgumentNullException("ownedSurfaces");
             align = alignSurfaces;
-            surfaces = (IntPtr[])ownedSurfaces.Clone();
-            cloaked = new bool[surfaces.Length];
-            foreach (IntPtr surface in surfaces)
-                if (!IsOurs(surface)) throw new ArgumentException("Expected a live Prism-owned window.");
             callback = OnEvent;
-            using (var ready = new ManualResetEvent(false))
-            {
-                thread = new Thread(delegate() {
-                    observer = Dispatcher.CurrentDispatcher;
-                    timer = new DispatcherTimer(DispatcherPriority.Normal, observer);
-                    timer.Tick += OnTimer;
-                    ready.Set();
-                    Dispatcher.Run();
-                });
-                thread.IsBackground = true;
-                thread.Name = "Prism window motion";
-                thread.SetApartmentState(ApartmentState.STA);
-                thread.Start();
-                ready.WaitOne();
-            }
+            moving = new DispatcherTimer(DispatcherPriority.Render, dispatcher);
+            moving.Interval = TimeSpan.FromMilliseconds(12);
+            moving.Tick += OnMovingFrame;
         }
 
-        // The renderer supplies the verified main HWND. Changing the target also
-        // moves the WinEvent subscriptions to the corresponding input thread.
-        public void Watch(IntPtr window)
+        // The ordinary discovery timer selects the verified Codex HWND, including when paused.
+        public void Watch(IntPtr target)
         {
-            renderer.VerifyAccess();
-            lock (gate) { if (disposed || target == window) return; }
-            observer.Invoke(new Action(delegate() {
-                Unhook();
-                lock (gate)
-                {
-                    target = window;
-                    revision++;
-                    if (needsLayout) QueueLayout();
-                }
+            dispatcher.VerifyAccess();
+            if (disposed) return;
+            if (target != Target)
+            {
+                Detach();
                 uint process;
-                targetThread = GetWindowThreadProcessId(window, out process);
-                hasBounds = TryBounds(window, out lastBounds);
-                if (window != IntPtr.Zero && targetThread != 0)
-                {
-                    locationHook = SetWinEventHook(LocationChanged, LocationChanged, IntPtr.Zero, callback, process, targetThread, 0);
-                    dragHook = SetWinEventHook(MoveStart, MoveEnd, IntPtr.Zero, callback, process, targetThread, 0);
-                    if (InMoveLoop(window)) StartMotion();
-                    else SetSuppression(false);
-                    SetCadence();
-                }
-                else
-                {
-                    SetSuppression(false);
-                    lock (gate) { if (needsLayout) SetCadence(); }
-                }
-            }));
-        }
-
-        private void OnEvent(IntPtr hook, uint kind, IntPtr window, int objectId, int childId, uint ownerThread, uint time)
-        {
-            if (window == IntPtr.Zero || window != Target) return;
-            if (kind == MoveStart) { moveLoop = true; StartMotion(); }
-            else if (kind == MoveEnd) { moveLoop = false; StartMotion(); }
-            else if (objectId == 0 && childId == 0) Observe(window);
-        }
-
-        private void StartMotion()
-        {
-            lastChange = Stopwatch.GetTimestamp();
-            SetSuppression(true);
-            SetCadence();
-        }
-
-        private void SetCadence()
-        {
-            var interval = TimeSpan.FromMilliseconds(SuppressSurfaces ? 16 : 100);
-            if (timer.Interval != interval) timer.Interval = interval;
-            if (!timer.IsEnabled) timer.Start();
-        }
-
-        private void OnTimer(object sender, EventArgs args)
-        {
-            Observe(Target);
-            lock (gate)
+                uint thread = GetWindowThreadProcessId(target, out process);
+                if (target == IntPtr.Zero || thread == 0) return;
+                Target = target;
+                locationHook = SetWinEventHook(LocationChanged, LocationChanged, IntPtr.Zero, callback, process, thread, 0);
+                dragHook = SetWinEventHook(MoveStart, MoveEnd, IntPtr.Zero, callback, process, thread, 0);
+                hasBounds = TryBounds(out lastBounds);
+            }
+            else if (target != IntPtr.Zero)
             {
-                if (needsLayout) QueueLayout();
-                else if (targetThread == 0) timer.Stop();
+                // Some window managers coalesce location events. Use a short frame timer once
+                // the discovery pass notices movement, and stop it again when the window settles.
+                if (NoticeMotion()) StartFrameTracking();
             }
         }
 
-        private void Observe(IntPtr window)
+        private void OnEvent(IntPtr hook, uint kind, IntPtr window, int objectId, int childId, uint thread, uint time)
         {
-            if (window == IntPtr.Zero) return;
+            if (disposed || window != Target || window == IntPtr.Zero) return;
+            if (kind == LocationChanged && (objectId != 0 || childId != 0)) return;
+            if (kind == MoveStart) dragging = true;
+            if (kind == MoveEnd) dragging = false;
+            StartFrameTracking();
+            if (pending == null)
+                pending = dispatcher.BeginInvoke(DispatcherPriority.Render, new Action(Flush));
+        }
+
+        private void StartFrameTracking()
+        {
+            lastMotion = Stopwatch.GetTimestamp();
+            if (!moving.IsEnabled) moving.Start();
+        }
+
+        private void Flush()
+        {
+            pending = null;
+            if (!disposed && NoticeMotion()) align();
+        }
+
+        private void OnMovingFrame(object sender, EventArgs args)
+        {
+            if (NoticeMotion()) align();
+            // A missed move-end must not leave a permanent high-rate timer running.
+            long idle = Stopwatch.GetTimestamp() - lastMotion;
+            if (idle > Stopwatch.Frequency * (dragging ? 2.0 : 0.18))
+            {
+                dragging = false;
+                moving.Stop();
+            }
+        }
+
+        private bool NoticeMotion()
+        {
             Rect bounds;
-            if (TryBounds(window, out bounds))
-            {
-                bool changed = hasBounds && !bounds.Equals(lastBounds);
-                hasBounds = true;
-                lastBounds = bounds;
-                if (changed) { StartMotion(); return; }
-            }
-            else hasBounds = false;
-            if (InMoveLoop(window)) { StartMotion(); return; }
-            if (!SuppressSurfaces) return;
-            double idle = (Stopwatch.GetTimestamp() - lastChange) * 1000.0 / Stopwatch.Frequency;
-            // A missing END may be recovered once GUI_INMOVESIZE has cleared.
-            // Holding a native drag motionless keeps the real loop active.
-            if (idle < (moveLoop ? 450 : SettleMs)) return;
-            moveLoop = false;
-            SetSuppression(false);
-            SetCadence();
+            if (!TryBounds(out bounds) || (hasBounds && bounds.Equals(lastBounds))) return false;
+            hasBounds = true;
+            lastBounds = bounds;
+            lastMotion = Stopwatch.GetTimestamp();
+            return true;
         }
 
-        private bool InMoveLoop(IntPtr window)
-        {
-            var info = new GuiThreadInfo { Size = Marshal.SizeOf(typeof(GuiThreadInfo)) };
-            return targetThread != 0 && GetGUIThreadInfo(targetThread, ref info) &&
-                (info.Flags & 2) != 0 && info.MoveSize == window;
-        }
-
-        private void SetSuppression(bool value)
-        {
-            lock (gate)
-            {
-                if (disposed || suppressed == value) return;
-                suppressed = value;
-                revision++;
-                needsLayout = true;
-                if (value) SetCloak(true);
-                QueueLayout();
-            }
-        }
-
-        // Caller holds gate. Coalesce new WinEvents behind at most one UI request.
-        private void QueueLayout()
-        {
-            if (queued || disposed) return;
-            queued = true;
-            renderer.BeginInvoke(DispatcherPriority.Render, new Action(ApplyLayout));
-        }
-
-        private void ApplyLayout()
-        {
-            int version;
-            IntPtr window;
-            lock (gate) { queued = false; if (disposed || !needsLayout) return; version = revision; window = target; }
-            Rect before, after;
-            bool visibleBefore = TryBounds(window, out before);
-            // May enter WPF or access the media engine. Never hold the observer lock here.
-            try { align(); }
-            catch (Exception) { return; } // The timer retries; keep the old rectangle cloaked.
-            bool visibleAfter = TryBounds(window, out after);
-            lock (gate)
-            {
-                if (disposed || revision != version) return;
-                if (!suppressed)
-                {
-                    if (visibleBefore != visibleAfter || !before.Equals(after)) return;
-                    // Entry zero is the wallpaper. Paused/minimized sessions leave it hidden.
-                    if (surfaces.Length != 0 && IsOurs(surfaces[0]) && IsWindowVisible(surfaces[0]))
-                    {
-                        Rect actual;
-                        IntPtr previousDpi = SetThreadDpiAwarenessContext(new IntPtr(-4));
-                        bool positioned;
-                        try { positioned = visibleAfter && GetWindowRect(surfaces[0], out actual) && actual.Equals(after); }
-                        finally { if (previousDpi != IntPtr.Zero) SetThreadDpiAwarenessContext(previousDpi); }
-                        if (!positioned) return;
-                    }
-                    SetCloak(false);
-                    foreach (bool stillCloaked in cloaked) if (stillCloaked) return;
-                }
-                needsLayout = false;
-            }
-        }
-
-        private void SetCloak(bool value)
-        {
-            int flag = value ? 1 : 0;
-            for (int i = 0; i < surfaces.Length; i++)
-                if (!IsOurs(surfaces[i])) cloaked[i] = false;
-                else if (cloaked[i] != value &&
-                    DwmSetWindowAttribute(surfaces[i], 13, ref flag, sizeof(int)) == 0)
-                    cloaked[i] = value;
-        }
-
-        private static bool TryBounds(IntPtr window, out Rect bounds)
+        private bool TryBounds(out Rect bounds)
         {
             bounds = new Rect();
-            return window != IntPtr.Zero && IsWindowVisible(window) && !IsIconic(window) &&
-                DwmGetWindowAttribute(window, 9, out bounds, Marshal.SizeOf(typeof(Rect))) == 0 &&
+            return Target != IntPtr.Zero && IsWindowVisible(Target) && !IsIconic(Target) &&
+                DwmGetWindowAttribute(Target, 9, out bounds, Marshal.SizeOf(typeof(Rect))) == 0 &&
                 bounds.Right > bounds.Left && bounds.Bottom > bounds.Top;
         }
 
-        private static bool IsOurs(IntPtr window)
+        private void Detach()
         {
-            uint process;
-            return window != IntPtr.Zero && GetWindowThreadProcessId(window, out process) != 0 && process == OwnProcess;
-        }
-
-        private void Unhook()
-        {
+            Target = IntPtr.Zero;
             if (locationHook != IntPtr.Zero) { UnhookWinEvent(locationHook); locationHook = IntPtr.Zero; }
             if (dragHook != IntPtr.Zero) { UnhookWinEvent(dragHook); dragHook = IntPtr.Zero; }
-            timer.Stop();
-            moveLoop = false;
+            if (pending != null) { pending.Abort(); pending = null; }
+            moving.Stop();
+            dragging = false;
+            hasBounds = false;
         }
 
         public void Dispose()
         {
-            renderer.VerifyAccess();
-            lock (gate) { if (disposed) return; disposed = true; }
-            observer.Invoke(new Action(delegate() {
-                Unhook();
-                lock (gate) { target = IntPtr.Zero; suppressed = false; SetCloak(false); }
-                observer.BeginInvokeShutdown(DispatcherPriority.Send);
-            }));
-            thread.Join();
+            dispatcher.VerifyAccess();
+            if (disposed) return;
+            disposed = true;
+            Detach();
+            moving.Tick -= OnMovingFrame;
         }
 
         [StructLayout(LayoutKind.Sequential)] private struct Rect { public int Left, Top, Right, Bottom; }
-        [StructLayout(LayoutKind.Sequential)] private struct GuiThreadInfo
-        {
-            public int Size, Flags;
-            public IntPtr Active, Focus, Capture, MenuOwner, MoveSize, Caret;
-            public Rect CaretRect;
-        }
         private delegate void WinEventProc(IntPtr hook, uint kind, IntPtr window, int obj, int child, uint thread, uint time);
         [DllImport("user32.dll")] private static extern IntPtr SetWinEventHook(uint min, uint max, IntPtr module, WinEventProc proc, uint process, uint thread, uint flags);
         [DllImport("user32.dll")] private static extern bool UnhookWinEvent(IntPtr hook);
         [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr window, out uint process);
-        [DllImport("user32.dll")] private static extern bool GetGUIThreadInfo(uint thread, ref GuiThreadInfo info);
         [DllImport("user32.dll")] private static extern bool IsIconic(IntPtr window);
         [DllImport("user32.dll")] private static extern bool IsWindowVisible(IntPtr window);
-        [DllImport("user32.dll")] private static extern bool GetWindowRect(IntPtr window, out Rect bounds);
-        [DllImport("user32.dll")] private static extern IntPtr SetThreadDpiAwarenessContext(IntPtr context);
         [DllImport("dwmapi.dll")] private static extern int DwmGetWindowAttribute(IntPtr window, int attr, out Rect rect, int size);
-        [DllImport("dwmapi.dll")] private static extern int DwmSetWindowAttribute(IntPtr window, int attr, ref int value, int size);
     }
 }
