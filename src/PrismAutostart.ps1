@@ -88,7 +88,8 @@ new ActiveXObject("Shell.Application").ShellExecute(exe, args, dir, "open", 0);
             $ok = $true
             foreach ($name in $hashes.Keys) {
                 $file = Join-Path $candidate $name
-                if (-not [IO.File]::Exists($file) -or (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash -ne $hashes[$name]) {
+                if (-not [IO.File]::Exists($file) -or
+                    [BitConverter]::ToString($sha.ComputeHash([IO.File]::ReadAllBytes($file))).Replace('-','') -ne $hashes[$name]) {
                     $ok = $false
                     break
                 }

@@ -13,7 +13,11 @@ function Assert-PrismTest([bool]$Value, [string]$Message) {
     if (-not $Value) { throw $Message }
 }
 
-foreach ($scriptFile in Get-ChildItem -LiteralPath $root -Filter '*.ps1' -Recurse -File) {
+$scriptFiles = @(Get-Item -LiteralPath (Join-Path $root 'Start-Prism.ps1'))
+foreach ($folder in 'src','scripts','tests') {
+    $scriptFiles += Get-ChildItem -LiteralPath (Join-Path $root $folder) -Filter '*.ps1' -File
+}
+foreach ($scriptFile in $scriptFiles) {
     $tokens = $null
     $parseErrors = $null
     $null = [System.Management.Automation.Language.Parser]::ParseFile(

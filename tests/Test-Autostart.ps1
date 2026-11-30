@@ -51,13 +51,13 @@ try {
 
     [IO.File]::WriteAllText($entry, $entryCode + "`n# v2", $utf8)
     $attributes = [IO.File]::GetAttributes($first.ShortcutPath)
-    $originalHash = (Get-FileHash -LiteralPath $first.ShortcutPath).Hash
+    $originalBytes = [Convert]::ToBase64String([IO.File]::ReadAllBytes($first.ShortcutPath))
     [IO.File]::SetAttributes($first.ShortcutPath,($attributes -bor [IO.FileAttributes]::ReadOnly))
     try {
         foreach ($enabled in $false,$true) {
             $refused = $false
             try { [void](Set-PrismAutostart @argsForTest -Enabled $enabled -SourceRoot $source) } catch { $refused = $true }
-            if (-not $refused -or (Get-FileHash -LiteralPath $first.ShortcutPath).Hash -ne $originalHash -or
+            if (-not $refused -or [Convert]::ToBase64String([IO.File]::ReadAllBytes($first.ShortcutPath)) -ne $originalBytes -or
                 -not ([IO.File]::GetAttributes($first.ShortcutPath) -band [IO.FileAttributes]::ReadOnly)) {
                 throw 'Updating or disabling must leave a read-only startup shortcut intact.'
             }

@@ -1,9 +1,9 @@
 // Build the Codex ZIP from the shared Windows sources; keep the skill portable.
 import { randomUUID } from 'node:crypto';
-import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { lstatSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { collectDirectoryFilesMap, createDeterministicZip, validateSafeRelPath } from './pack-release.mjs';
+import { createDeterministicZip, validateSafeRelPath } from './zip.mjs';
 
 const repo = fileURLToPath(new URL('../', import.meta.url));
 const skill = 'skills/codex-wallpaper-prism';
@@ -20,12 +20,13 @@ export function buildCodexPluginZip() {
     if (validateSafeRelPath(file) !== file || metadata.includes(file)) throw new Error('Invalid runtime path: ' + file);
   }
   const included = [...metadata, ...runtime];
-  const sources = collectDirectoryFilesMap(repo, included, { excludeFilter: null });
+  const root = realpathSync(repo);
   const entries = new Map();
   for (const file of included) {
-    if (!sources.has(file)) throw new Error('Missing Codex plugin file: ' + file);
+    const path = resolve(root, file);
+    if (!lstatSync(path).isFile() || realpathSync(path) !== path) throw new Error('Expected a regular plugin file: ' + file);
     const name = metadata.includes(file) ? file : skill + '/runtime/' + file;
-    entries.set(name, sources.get(file));
+    entries.set(name, readFileSync(path));
   }
   return createDeterministicZip(entries);
 }

@@ -60,17 +60,20 @@
 
 标题栏有可用空位时才会显示 **壁纸** 按钮。窗口较窄时，也可以在对话中说「打开壁纸设置」「把玻璃效果切换成虹彩棱镜」或「搜索我下载的风景壁纸」。[Windows 使用说明与测试方法](docs/Codex-Windows.md)
 
-## 从源码运行或打包
+## 从源码安装、测试与发布
 
-在 Windows 上打开 Codex 后，双击仓库根目录的 **Start-Prism.cmd** 可直接运行。要生成可以导入 Codex 的插件包，在仓库根目录执行以下命令。产物位于 `dist/codex-wallpaper-prism.zip`。
+在 Windows 上打开 Codex 后，双击仓库根目录的 **Start-Prism.cmd** 可直接运行。开发使用 Node.js 22 或更高版本。在仓库根目录运行以下命令。
 
-```powershell
-node scripts/pack-codex-plugin.mjs
-node --test tests/codex-plugin-package.test.mjs
-```
+| 命令 | 用途 |
+| --- | --- |
+| `npm run install:local` | 用本机 Codex CLI 将源码版安装到 `wallpaper-prism-local` 插件市场。再次执行可更新源码版。 |
+| `npm test` | 运行插件回归测试。在 Windows 上还会验证壁纸库、设置界面、窗口跟随和圆角。 |
+| `npm run test:integration` | 在独立的 Windows 桌面会话验证后台控制和界面操作。 |
+| `npm run pack:release` | 生成可直接导入 Codex 的 `dist/codex-wallpaper-prism.zip`。 |
+| `npm run release` | 由维护者推送与插件版本对应的 `codex-v` 标签。GitHub Actions 在 Windows 上验证后发布 ZIP。 |
 
 ## 致谢
 
 感谢 azwosile 和原项目的贡献者。Codex Wallpaper Prism 在他们的工作基础上开发，沿用了发现 Steam 库、扫描创意工坊目录和读取壁纸项目信息的实现。
 
-[azwosile/agy-wallpaper-prism](https://github.com/azwosile/agy-wallpaper-prism) · **Version**: `2.4.1`
+[azwosile/agy-wallpaper-prism](https://github.com/azwosile/agy-wallpaper-prism)

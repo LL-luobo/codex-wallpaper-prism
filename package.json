@@ -1,27 +1,24 @@
 {
-  "name": "agy-wallpaper-prism",
-  "version": "2.4.1",
-  "description": "Obsidian Prism glass skin & Wallpaper Engine studio for Google Antigravity — optional customizable Opening Animation (Wallpaper Engine or custom video), 12-region chat bubbles & controls glassmorphism, 4K60 HEVC MSE streaming, Steam Workshop 431960, PKGV/LZ4/DXT Scene HD extraction, and adaptive Light/Dark glass.",
+  "name": "codex-wallpaper-prism",
+  "version": "1.4.0",
+  "private": true,
+  "description": "Wallpaper Engine backgrounds and glass settings for the Codex desktop app on Windows",
   "type": "module",
   "license": "MIT",
-  "homepage": "https://github.com/azwosile/agy-wallpaper-prism#readme",
+  "homepage": "https://github.com/LL-luobo/codex-wallpaper-prism#readme",
   "repository": {
     "type": "git",
-    "url": "https://github.com/azwosile/agy-wallpaper-prism.git"
+    "url": "https://github.com/LL-luobo/codex-wallpaper-prism.git"
   },
   "engines": {
     "node": ">=22.0.0"
   },
   "scripts": {
-    "build": "node scripts/build.mjs",
-    "pack:release": "node scripts/pack-release.mjs",
-    "install:local": "node scripts/install-local.mjs",
-    "test": "node test/verify-all.mjs",
-    "status": "node host/cli.mjs status",
-    "wake": "node host/cli.mjs wake",
-    "reset-canary": "node host/cli.mjs reset-canary",
-    "enable-autostart": "node host/cli.mjs enable-autostart",
-    "disable-autostart": "node host/cli.mjs disable-autostart",
-    "restore": "node host/cli.mjs restore"
+    "build": "node scripts/pack-codex-plugin.mjs",
+    "pack:release": "npm run build",
+    "install:local": "npm run build && powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File scripts/install-codex.ps1",
+    "test": "node scripts/test-codex.mjs",
+    "test:integration": "npm run build && powershell.exe -NoLogo -NoProfile -STA -ExecutionPolicy Bypass -File scripts/test-integration.ps1",
+    "release": "node scripts/release-codex.mjs"
   }
 }

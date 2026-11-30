@@ -1,4 +1,4 @@
-// Private stdio bridge for Windows PowerShell 5.1. No sidecar or media server is started.
+// Private stdio bridge between Windows PowerShell 5.1 and the local Steam library.
 import { readFileSync, statSync } from 'node:fs';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
 import {

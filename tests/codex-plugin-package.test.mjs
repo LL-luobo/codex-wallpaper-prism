@@ -7,7 +7,7 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { inflateRawSync } from 'node:zlib';
 import { buildCodexPluginZip } from '../scripts/pack-codex-plugin.mjs';
-import { crc32, validateSafeRelPath } from '../scripts/pack-release.mjs';
+import { crc32, validateSafeRelPath } from '../scripts/zip.mjs';
 
 const repo = fileURLToPath(new URL('../', import.meta.url));
 const skill = 'skills/codex-wallpaper-prism';
@@ -83,23 +83,22 @@ test('deterministic plugin archive resolves its manifest, skill, assets and cont
     }
     let runtime = join(extracted, prefix);
     // Optional native Codex install verification, confined to a disposable local profile.
-    if (process.env.PRISM_TEST_CODEX_CLI) {
-      const listing = join(scratch, 'market/.agents/plugins');
-      mkdirSync(listing, { recursive: true });
-      writeFileSync(join(listing, 'marketplace.json'), JSON.stringify({
-        name: 'prism-local', interface: { displayName: 'Prism Local' },
-        plugins: [{ name: manifest.name, source: { source: 'local', path: './plugins/' + manifest.name } }],
-      }));
+    if (process.env.PRISM_TEST_CODEX_CLI && process.platform === 'win32') {
       const home = join(scratch, 'profile');
       mkdirSync(home);
-      const codex = (...args) => execFileSync(process.env.PRISM_TEST_CODEX_CLI, args, {
-        cwd: scratch, env: { ...process.env, CODEX_HOME: home }, encoding: 'utf8', windowsHide: true, timeout: 30000,
-      });
-      codex('plugin', 'marketplace', 'add', './market');
-      codex('plugin', 'add', manifest.name + '@prism-local');
-      const installed = JSON.parse(codex('plugin', 'list', '--marketplace', 'prism-local', '--json')).installed;
+      const zipPath = join(scratch, 'plugin.zip');
+      writeFileSync(zipPath, archive);
+      const options = { cwd: scratch, env: { ...process.env, CODEX_HOME: home }, encoding: 'utf8', windowsHide: true, timeout: 45000 };
+      const market = 'wallpaper-prism-local';
+      const install = () => execFileSync('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass',
+        '-File', join(repo, 'scripts/install-codex.ps1'), '-MarketplaceRoot', join(scratch, 'local'),
+        '-ArchivePath', zipPath, '-CodexCli', process.env.PRISM_TEST_CODEX_CLI], options);
+      install();
+      install(); // Updating the same marketplace/ZIP is safe.
+      const installed = JSON.parse(execFileSync(process.env.PRISM_TEST_CODEX_CLI,
+        ['plugin', 'list', '--marketplace', market, '--json'], options)).installed;
       assert.ok(installed.some(item => item.name === manifest.name && item.enabled && item.version === manifest.version));
-      runtime = join(home, 'plugins/cache/prism-local', manifest.name, manifest.version, prefix);
+      runtime = join(home, 'plugins/cache', market, manifest.name, manifest.version, prefix);
     }
     const library = join(scratch, '431960');
     mkdirSync(library);

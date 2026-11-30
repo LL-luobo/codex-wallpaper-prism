@@ -4,13 +4,8 @@ node_modules/
 Thumbs.db
 Desktop.ini
 
-# Runtime & temporary test artifacts (note: sidecars/prism_studio/index.html is intentionally tracked!)
+# Local builds and temporary files
 *.log
 *.tmp
 *.tmp.*
-.studio-data/
-out-host/
 dist/
-test/.tmp*/
-test/tmp*/
-test/out*/

@@ -26,7 +26,7 @@
 
 ![四种玻璃材质对比](glass-materials.png)
 
-此仓库直接在 [原版 Wallpaper Prism](https://github.com/azwosile/agy-wallpaper-prism) 的代码和 Git 历史上开发。Codex 与 Antigravity 共用 `src/engine/scanner.mjs` 中的 Steam 库发现与项目读取逻辑。Codex 的 Windows 显示层根据应用包标识找到窗口，叠加可穿透点击的玻璃图层。输入、滚动和文本选择仍由 Codex 接收。
+Prism 在后台扫描本机 Steam 库。扫描期间可以继续输入搜索词、刷新、切换目录或关闭选择器。列表和播放器使用同一套规则识别作品，包括带 `wallpaper_` 前缀的项目类型，以及省略类型的 `.pkg` 场景。Windows 显示层根据应用包标识找到 Codex 窗口，叠加可穿透点击的玻璃图层。输入、滚动和文本选择仍由 Codex 接收。
 
 | 壁纸类型 | 播放方式 |
 | --- | --- |
@@ -46,7 +46,7 @@
 
 ## 检查与测试
 
-在仓库根目录运行 `node scripts/pack-codex-plugin.mjs` 可以重新生成 `dist/codex-wallpaper-prism.zip`。使用 `node --test tests/codex-plugin-package.test.mjs` 校验 ZIP 目录、资源和技能脚本。
+在仓库根目录运行 `npm test` 执行插件回归测试。运行 `npm run pack:release` 可以重新生成 `dist/codex-wallpaper-prism.zip`。用 `npm run install:local` 通过本机 Codex CLI 安装源码版。
 
 在项目目录打开 PowerShell，运行以下命令。第一条只报告检测到的 Codex 窗口。功能测试请在设置中退出 Prism 后运行。
 

@@ -100,6 +100,8 @@ process.stdout.write(JSON.stringify(result));
     $item.Type = 'scene'
     [IO.File]::WriteAllText($manifest,($item | ConvertTo-Json -Compress))
     Start-PrismWallpaperRequest -Restoring
+    $prepared = $script:pendingWallpaper.Scan.Result.GetAwaiter().GetResult()
+    Write-Host ("debug count=$($prepared.Count); project=$($prepared[0].Item.ProjectPath); error=$($prepared[0].Error); type=$($prepared[0].GetType().Name); revision=$script:sourceRevision/$($script:pendingWallpaper.Revision)")
     Wait-TestScan
     if ($settings.ProjectPath -ne $manifest) { throw "First attach lost the known desktop project while Steam was unavailable: $script:notice" }
 
