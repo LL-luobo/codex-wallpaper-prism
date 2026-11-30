@@ -1,24 +1,24 @@
 // Build the Codex ZIP from the shared Windows sources; keep the skill portable.
 import { randomUUID } from 'node:crypto';
-import { mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { collectDirectoryFilesMap, createDeterministicZip } from './pack-release.mjs';
+import { collectDirectoryFilesMap, createDeterministicZip, validateSafeRelPath } from './pack-release.mjs';
 
 const repo = fileURLToPath(new URL('../', import.meta.url));
 const skill = 'skills/codex-wallpaper-prism';
 const metadata = ['.codex-plugin/plugin.json', 'assets/logo.svg', skill + '/SKILL.md'];
-// Explicit allowlist: only code used by the Windows controller is distributed.
-const runtime = [
-  'Start-Prism.ps1',
-  'scripts/prism-control.ps1', 'scripts/codex-library.mjs',
-  'src/PrismCommands.ps1', 'src/PrismEngine.ps1', 'src/PrismEngineNative.cs', 'src/PrismLibrary.ps1',
-  'src/PrismLibraryPicker.ps1', 'src/PrismNative.cs', 'src/PrismPanel.ps1',
-  'src/PrismSettings.ps1', 'src/PrismWallpaper.ps1',
-  'src/engine/scanner.mjs', 'src/engine/pkg-scene.mjs', 'src/engine/mp4-vfs.mjs',
-];
+// The installed archive and the per-user startup copy must carry the same runtime.
+const runtimeManifest = 'scripts/codex-runtime.json';
 
 export function buildCodexPluginZip() {
+  const runtime = JSON.parse(readFileSync(join(repo, runtimeManifest), 'utf8'));
+  if (!Array.isArray(runtime) || !runtime.includes(runtimeManifest) || new Set(runtime).size !== runtime.length) {
+    throw new Error('Invalid Codex runtime file list.');
+  }
+  for (const file of runtime) {
+    if (validateSafeRelPath(file) !== file || metadata.includes(file)) throw new Error('Invalid runtime path: ' + file);
+  }
   const included = [...metadata, ...runtime];
   const sources = collectDirectoryFilesMap(repo, included, { excludeFilter: null });
   const entries = new Map();

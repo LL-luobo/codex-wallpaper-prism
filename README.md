@@ -2,7 +2,7 @@
 
 ## Codex 桌面版（Windows）
 
-在 Codex 的 **插件 → 添加 → 上传插件压缩包** 中导入 [Wallpaper Prism 插件 ZIP](https://github.com/LL-luobo/codex-wallpaper-prism/releases/latest/download/codex-wallpaper-prism.zip)。启用后可以直接说「把玻璃效果切换成虹彩棱镜」或「搜索我下载的风景壁纸」。也可双击源码中的 **Start-Prism.cmd** 打开控制面板。首次启动优先使用 Wallpaper Engine 为主屏保存的壁纸。[使用说明与材质预览](docs/Codex-Windows.md)
+在 Codex 的 **插件 → 添加 → 上传插件压缩包** 中导入 ZIP。启用 Wallpaper Prism 后说「打开壁纸设置」，或点 Codex 标题栏空白处的 **壁纸**，即可换壁纸、调玻璃效果。收起设置后壁纸继续播放。勾选 **打开 Codex 时自动显示壁纸**，下次打开 Codex 会自动恢复。首次启动优先使用 Wallpaper Engine 为主屏保存的壁纸。[下载插件 ZIP](https://github.com/LL-luobo/codex-wallpaper-prism/releases/latest/download/codex-wallpaper-prism.zip) · [使用说明与材质预览](docs/Codex-Windows.md)
 
 ## 上游 Antigravity 版本
 

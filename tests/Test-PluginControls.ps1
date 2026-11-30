@@ -24,7 +24,7 @@ try {
     if ($list.presets.Count -ne 7) { throw 'The packaged catalog is incomplete.' }
     # An existing config also keeps this test independent of the user's Steam preferences.
     [IO.File]::WriteAllText($config, '{"Version":1,"Preset":"Crystal","Strength":20,"Blur":12}')
-    $arguments = @('-NoProfile','-STA','-ExecutionPolicy','Bypass','-File',('"{0}"' -f $entry),'-StartMinimized','-SettingsPath',('"{0}"' -f $config))
+    $arguments = @('-NoProfile','-STA','-ExecutionPolicy','Bypass','-File',('"{0}"' -f $entry),'-Background','-SettingsPath',('"{0}"' -f $config))
     $child = Start-Process $psExe -ArgumentList $arguments -PassThru -WindowStyle Hidden
     $limit = [datetime]::UtcNow.AddSeconds(25)
     do {
@@ -33,6 +33,7 @@ try {
         $state = Invoke-Control @('Status')
     } until ($state.running -or [datetime]::UtcNow -gt $limit)
     if (-not $state.running -or $state.processId -ne $child.Id) { throw 'Could not reach the test companion.' }
+    if ($state.settingsVisible -or $state.settingsRequested) { throw 'Background launch unexpectedly opened settings.' }
 
     foreach ($effect in 'Frost','Prism','Smoke','Fluted') {
         $state = Invoke-Control @('SetPreset','-Preset',$effect)
@@ -44,7 +45,9 @@ try {
     if (-not (Invoke-Control @('Resume')).enabled) { throw 'The panel did not resume.' }
     $list = Invoke-Control @('Search','-Limit','3')
     if (-not $list.ok -or $list.items.Count -gt 3) { throw 'The packaged Steam library search failed.' }
-    'PASS: packaged catalog, startup, live status, four material switches, tuning, pause/resume and Steam library search.'
+    $null = Invoke-Control @('Quit')
+    if (-not $child.WaitForExit(5000)) { throw 'The explicit background exit command did not stop the helper.' }
+    'PASS: hidden startup, live status, four material switches, tuning, pause/resume, Steam search and background exit.'
 } finally {
     if ($child) {
         if (-not $child.HasExited) {

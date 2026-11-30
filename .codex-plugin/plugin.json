@@ -1,6 +1,6 @@
 {
   "name": "codex-wallpaper-prism",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "在 Windows 版 Codex 中选用 Steam Wallpaper Engine 壁纸，调整玻璃材质、强度和模糊。",
   "author": { "name": "LL-luobo" },
   "repository": "https://github.com/LL-luobo/codex-wallpaper-prism",
@@ -8,14 +8,14 @@
   "requires_local_executor": true,
   "interface": {
     "displayName": "Wallpaper Prism",
-    "shortDescription": "创意工坊动态壁纸与玻璃材质",
-    "longDescription": "为 Windows 上的 Codex 桌面窗口选择已下载的 Wallpaper Engine 壁纸。可在对话中搜索壁纸、切换七种玻璃预设、调节壁纸强度与模糊，以及暂停或恢复显示。场景和网页项目使用本机运行的 Wallpaper Engine 播放。",
+    "shortDescription": "在 Codex 窗口中设置壁纸与玻璃",
+    "longDescription": "点击 Codex 窗口上的壁纸入口调整材质、模糊和壁纸来源，收起设置后继续播放。启用自动启动后，打开 Codex 就会显示所选壁纸。也可在对话中搜索创意工坊下载项或调整七种玻璃预设。支持 Windows 桌面版，场景和网页项目使用本机运行的 Wallpaper Engine 播放。",
     "developerName": "LL-luobo",
     "category": "Productivity",
     "capabilities": ["Read", "Write", "Interactive"],
     "brandColor": "#346E78",
     "composerIcon": "./assets/logo.svg",
     "logo": "./assets/logo.svg",
-    "defaultPrompt": ["打开壁纸控制面板", "把玻璃效果切换成长虹竖纹", "搜索我下载的风景壁纸"]
+    "defaultPrompt": ["打开 Codex 窗口里的壁纸设置", "让壁纸随 Codex 自动启动", "搜索我下载的风景壁纸"]
   }
 }

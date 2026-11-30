@@ -8,7 +8,8 @@ param(
     [string]$Limit = '20',
     [string]$Offset = '0',
     [string]$Strength,
-    [string]$Blur
+    [string]$Blur,
+    [string]$Enabled
 )
 
 $ErrorActionPreference = 'Stop'
@@ -64,12 +65,12 @@ function Try-PrismCommand([hashtable]$Request) {
     }
 }
 
-function Invoke-PrismControl([hashtable]$Request) {
+function Invoke-PrismControl([hashtable]$Request, [switch]$StartWhenMissing) {
     $reply = Try-PrismCommand $Request
     if ($null -ne $reply) { return $reply }
     $sid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
-    $canStart = $Request.action -notin 'Status','Pause'
-    $offline = [ordered]@{ ok=$true; running=$false; enabled=$false; visible=$false }
+    $canStart = $StartWhenMissing -or $Request.action -notin 'Status','Pause','Quit'
+    $offline = [pscustomobject]@{ ok=$true; running=$false; enabled=$false; visible=$false; autoStart=(Get-PrismAutostart) }
     if (-not $canStart -and -not (Test-PrismInstance $sid)) { return $offline }
 
     # Coordinate simultaneous chat requests before either launcher has had
@@ -87,8 +88,7 @@ function Invoke-PrismControl([hashtable]$Request) {
             if (-not $canStart) { return $offline }
             $psExe = Join-Path ([Environment]::SystemDirectory) 'WindowsPowerShell\v1.0\powershell.exe'
             $entry = Join-Path $root 'Start-Prism.ps1'
-            $argsForGui = @('-NoLogo','-NoProfile','-STA','-ExecutionPolicy','Bypass','-File',('"{0}"' -f $entry),'-ErrorAction','Stop')
-            if ($Request.action -ne 'Open') { $argsForGui += '-StartMinimized' }
+            $argsForGui = @('-NoLogo','-NoProfile','-STA','-ExecutionPolicy','Bypass','-File',('"{0}"' -f $entry),'-Background','-ErrorAction','Stop')
             $child = Start-Process -FilePath $psExe -ArgumentList $argsForGui -WorkingDirectory $root -WindowStyle Hidden -PassThru
         }
         $waitSeconds = if ($existing) { 3 } else { 15 }
@@ -97,7 +97,7 @@ function Invoke-PrismControl([hashtable]$Request) {
             $reply = Try-PrismCommand $Request
             if ($null -ne $reply) { return $reply }
             if ($child -and $child.HasExited -and -not (Test-PrismInstance $sid)) {
-                throw '壁纸程序在控制接口就绪前退出，请运行 Start-Prism.cmd 检查启动错误。'
+                throw '壁纸后台启动失败，请检查本机 Windows PowerShell 5.1 和插件安装目录。'
             }
             Start-Sleep -Milliseconds 120
         } while ([datetime]::UtcNow -lt $deadline)
@@ -114,19 +114,24 @@ try {
     [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
     . (Join-Path $src 'PrismSettings.ps1')
     $presetMap = Get-PrismPresets
-    $actionNames = 'Status','Open','Presets','SetPreset','Search','UseWallpaper','Current','Pause','Resume','Tune'
+    $actionNames = 'Status','Open','Presets','SetPreset','Search','UseWallpaper','Current','Pause','Resume','Tune','AutoStart','Quit'
     $actionName = $actionNames | Where-Object { $_ -eq $Action.Trim() } | Select-Object -First 1
     if (-not $actionName) { throw ('未知操作。支持 ' + ($actionNames -join '、') + '。') }
     $validArgs = switch ($actionName) {
         Search { 'Query','Offset','Limit' }
         SetPreset { 'Preset' }
         Tune { 'Strength','Blur' }
+        AutoStart { 'Enabled' }
         UseWallpaper { 'WallpaperId' }
     }
-    foreach ($key in 'Query','Offset','Limit','Preset','Strength','Blur','WallpaperId') {
+    foreach ($key in 'Query','Offset','Limit','Preset','Strength','Blur','WallpaperId','Enabled') {
         if ($PSBoundParameters.ContainsKey($key) -and $key -notin $validArgs) { throw "$actionName 不使用参数 -$key。" }
     }
     $request = @{ action=$actionName }
+    if ($actionName -notin 'Presets','Search') {
+        . (Join-Path $src 'PrismCommands.ps1')
+        . (Join-Path $src 'PrismAutostart.ps1')
+    }
     switch ($actionName) {
         Presets {
             $rows = @(foreach ($p in $presetMap.Values) {
@@ -154,10 +159,25 @@ try {
             if ($PSBoundParameters.ContainsKey('Blur')) { $request.blur = Get-PrismInteger 'Blur' $Blur 0 32 }
             if ($request.Count -eq 1) { throw '请至少指定 -Strength 或 -Blur。' }
         }
+        AutoStart {
+            if ($Enabled -notin 'On','Off') { throw '请使用 AutoStart -Enabled On 或 AutoStart -Enabled Off。' }
+            # Install from the invoking plugin version even if an older process is still active.
+            $registered = Set-PrismAutostart -Enabled ($Enabled -eq 'On') -SourceRoot $root
+            try {
+                $result = Invoke-PrismControl @{action='Status'} -StartWhenMissing:$registered
+                $result | Add-Member -NotePropertyName autoStart -NotePropertyValue $registered -Force
+            } catch {
+                $detail = $_.Exception.GetBaseException().Message
+                $result = [ordered]@{ok=(-not $registered); autoStart=$registered; notice=$detail}
+                if ($registered) { $result['error'] = "自动启动已启用，但本次后台连接失败。$detail" }
+            }
+        }
     }
-    if ($actionName -notin 'Presets','Search') {
-        . (Join-Path $src 'PrismCommands.ps1')
+    if ($actionName -notin 'Presets','Search','AutoStart') {
         $result = Invoke-PrismControl $request
+        if ($actionName -eq 'Status' -and $result.ok -and $null -eq $result.PSObject.Properties['autoStart']) {
+            $result | Add-Member -NotePropertyName autoStart -NotePropertyValue (Get-PrismAutostart)
+        }
     }
     if ($null -eq $result -or $null -eq $result.ok) { throw '控制程序返回了无效响应。' }
     $result | ConvertTo-Json -Depth 8 -Compress

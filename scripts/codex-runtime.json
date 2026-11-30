@@ -1,0 +1,22 @@
+[
+  "Start-Prism.ps1",
+  "scripts/codex-runtime.json",
+  "scripts/prism-control.ps1",
+  "scripts/codex-library.mjs",
+  "src/PrismAutostart.ps1",
+  "src/PrismCommands.ps1",
+  "src/PrismDock.ps1",
+  "src/PrismDockNative.cs",
+  "src/PrismDockTheme.ps1",
+  "src/PrismEngine.ps1",
+  "src/PrismEngineNative.cs",
+  "src/PrismLibrary.ps1",
+  "src/PrismLibraryPicker.ps1",
+  "src/PrismNative.cs",
+  "src/PrismPanel.ps1",
+  "src/PrismSettings.ps1",
+  "src/PrismWallpaper.ps1",
+  "src/engine/scanner.mjs",
+  "src/engine/pkg-scene.mjs",
+  "src/engine/mp4-vfs.mjs"
+]

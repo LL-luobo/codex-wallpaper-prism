@@ -35,7 +35,7 @@
                 <Button x:Name="ChooseFolder" Content="指定目录…" Margin="0,0,6,0"/>
                 <Button x:Name="Refresh" Content="刷新"/>
             </StackPanel>
-            <TextBlock Text="Wallpaper Engine 壁纸库" FontSize="21" FontWeight="SemiBold" VerticalAlignment="Center"/>
+            <TextBlock Text="Wallpaper Engine 壁纸库" TextTrimming="CharacterEllipsis" FontSize="21" FontWeight="SemiBold" VerticalAlignment="Center"/>
         </DockPanel>
         <DockPanel Grid.Row="1" Margin="0,6,0,0">
             <Button x:Name="AutoFind" Content="恢复自动查找" DockPanel.Dock="Right" Visibility="Collapsed" Padding="8,1" MinHeight="24"/>
@@ -48,7 +48,7 @@
                      ToolTip="按标题或创意工坊 ID 搜索" Background="#202A29" BorderBrush="#4E625C"
                      Foreground="#F2F7F4" CaretBrush="#B7F1D2" Padding="9,5" VerticalContentAlignment="Center"/>
         </DockPanel>
-        <Grid Grid.Row="3">
+        <Grid Grid.Row="3" x:Name="ResultGrid">
             <Grid.ColumnDefinitions><ColumnDefinition Width="1.2*"/><ColumnDefinition Width="12"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
             <Grid>
                 <ListBox x:Name="Results" Padding="3" Background="#192220" BorderThickness="1" BorderBrush="#364640"
@@ -64,7 +64,7 @@
                 </ListBox>
                 <TextBlock x:Name="EmptyText" Margin="16" VerticalAlignment="Center" HorizontalAlignment="Center" TextWrapping="Wrap" TextAlignment="Center" IsHitTestVisible="False" Foreground="#B3C6BB"/>
             </Grid>
-            <Grid Grid.Column="2">
+            <Grid Grid.Column="2" x:Name="PreviewPane">
                 <Grid.RowDefinitions><RowDefinition Height="*"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
                 <Border Background="#202A29" BorderBrush="#364640" BorderThickness="1" CornerRadius="5" Padding="3">
                     <Grid ClipToBounds="True">
@@ -91,7 +91,27 @@
     if ($Owner) {
         $window.Owner = $Owner
         $window.Resources.MergedDictionaries.Add($Owner.Resources)
+        if (Get-Command Initialize-PrismDockDialog -CommandType Function -ErrorAction SilentlyContinue) {
+            Initialize-PrismDockDialog -Window $window -Owner $Owner
+        }
     }
+    $columns = $window.FindName('ResultGrid').ColumnDefinitions
+    $preview = $window.FindName('PreviewPane')
+    $previewGap = $columns[1].Width
+    $previewWidth = $columns[2].Width
+    $window.add_SizeChanged({
+        param($sender, $eventArgs)
+        if (-not $eventArgs.WidthChanged) { return }
+        if ($eventArgs.NewSize.Width -lt 540) {
+            $preview.Visibility = 'Collapsed'
+            $columns[1].Width = 0
+            $columns[2].Width = 0
+        } else {
+            $preview.Visibility = 'Visible'
+            $columns[1].Width = $previewGap
+            $columns[2].Width = $previewWidth
+        }
+    }.GetNewClosure())
     $view = [ordered]@{ Window = $window }
     foreach ($name in 'ChooseFolder','Refresh','AutoFind','Location','Search','Results','EmptyText',
         'Preview','PreviewHint','SelectedTitle','SelectedDetail','Cancel','Confirm','Status') {

@@ -55,6 +55,12 @@ test('deterministic plugin archive resolves its manifest, skill, assets and cont
   assert.ok(files.has(manifest.interface.logo.replace(/^\.\//, '')));
   assert.ok(files.has(manifest.interface.composerIcon.replace(/^\.\//, '')));
   assert.ok(files.get(skill + '/SKILL.md').toString('utf8').includes('prism-control.ps1'));
+  const runtimeFiles = JSON.parse(files.get(prefix + 'scripts/codex-runtime.json').toString('utf8'));
+  assert.deepEqual([...files.keys()].filter(name => name.startsWith(prefix)).map(name => name.slice(prefix.length)).sort(),
+    [...runtimeFiles].sort());
+  for (const path of ['src/PrismAutostart.ps1', 'src/PrismDock.ps1', 'src/PrismDockNative.cs']) {
+    assert.ok(files.has(prefix + path), 'Missing window/startup component: ' + path);
+  }
   const allowedRoots = new Set(['.codex-plugin/plugin.json', skill + '/SKILL.md', 'assets/logo.svg']);
   for (const [name, value] of files) {
     assert.ok(allowedRoots.has(name) || name.startsWith(prefix), 'Unexpected ZIP entry: ' + name);

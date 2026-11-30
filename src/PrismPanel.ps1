@@ -35,7 +35,7 @@ function New-PrismPanel {
     $markup = @'
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="Codex Wallpaper Prism" Width="476" Height="596" MinWidth="380" MinHeight="400"
+        Title="Codex Wallpaper Prism" Width="418" Height="640" MinWidth="360" MinHeight="360"
         WindowStartupLocation="CenterScreen" Background="#141A1C" Foreground="#F0F4F2"
         FontFamily="Segoe UI, Microsoft YaHei UI" FontSize="14" UseLayoutRounding="True">
     <Window.Resources>
@@ -70,10 +70,18 @@ function New-PrismPanel {
         <Style TargetType="Slider"><Setter Property="VerticalAlignment" Value="Center"/><Setter Property="IsMoveToPointEnabled" Value="True"/><Setter Property="IsSnapToTickEnabled" Value="True"/><Setter Property="TickFrequency" Value="1"/></Style>
         <Style x:Key="Divider" TargetType="Border"><Setter Property="Height" Value="1"/><Setter Property="Background" Value="#33403E"/><Setter Property="Margin" Value="0,17,0,17"/></Style>
     </Window.Resources>
-    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-        <StackPanel Margin="25,21,25,21">
-            <TextBlock Text="Wallpaper Prism" FontSize="26" FontWeight="SemiBold"/>
-            <TextBlock x:Name="Status" Text="已暂停" Margin="0,4,0,0" Foreground="{StaticResource Muted}" TextWrapping="Wrap"/>
+    <DockPanel>
+        <Grid DockPanel.Dock="Top" Margin="20,17,20,0">
+            <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+            <StackPanel Margin="0,0,8,0">
+                <TextBlock Text="壁纸设置" FontSize="22" FontWeight="SemiBold"/>
+                <TextBlock x:Name="Status" Text="已暂停" Margin="0,3,0,0" Foreground="{StaticResource Muted}" TextWrapping="Wrap"/>
+            </StackPanel>
+            <Button x:Name="CloseSettings" Content="×" Grid.Column="1" Width="32" Height="32" MinHeight="0" Padding="0" FontSize="20"
+                    VerticalAlignment="Top" ToolTip="收起设置，继续播放壁纸" AutomationProperties.Name="收起壁纸设置"/>
+        </Grid>
+        <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+        <StackPanel Margin="20,0,20,18">
             <Border Style="{StaticResource Divider}"/>
             <TextBlock Text="壁纸来源" FontSize="15" FontWeight="SemiBold"/>
             <TextBlock x:Name="SourceLabel" Text="内置极光" TextTrimming="CharacterEllipsis" Margin="0,5,0,9" Foreground="{StaticResource Muted}"/>
@@ -121,13 +129,19 @@ function New-PrismPanel {
                 <Button x:Name="Start" Content="启用壁纸" Background="#A8E8C9" Foreground="#12291E" BorderBrush="#A8E8C9" FontWeight="SemiBold" Margin="0,0,8,0"/>
                 <Button x:Name="Stop" Content="暂停并恢复外观"/>
             </WrapPanel>
+            <CheckBox x:Name="AutoStart" Margin="0,17,0,0" Padding="4,0,0,0" VerticalContentAlignment="Center"
+                      Foreground="#F0F4F2" Content="打开 Codex 时自动显示壁纸"
+                      ToolTip="登录 Windows 后在后台等待 Codex 打开。"/>
+            <Button x:Name="Quit" Content="退出后台" HorizontalAlignment="Left" Margin="0,13,0,0"
+                    ToolTip="结束本次壁纸播放。下次登录仍按自动启动设置执行。"/>
         </StackPanel>
-    </ScrollViewer>
+        </ScrollViewer>
+    </DockPanel>
 </Window>
 '@
     $window = [Windows.Markup.XamlReader]::Parse($markup)
     $panel = [ordered]@{ Window = $window }
-    foreach ($name in 'Start','Stop','BuiltIn','Browse','Library','CurrentWallpaper','Preset','CustomPresetName','PresetDescription','Strength','Blur','SourceLabel','Status') {
+    foreach ($name in 'Start','Stop','BuiltIn','Browse','Library','CurrentWallpaper','Preset','CustomPresetName','PresetDescription','Strength','Blur','SourceLabel','Status','CloseSettings','AutoStart','Quit') {
         $panel[$name] = $window.FindName($name)
     }
     foreach ($preset in $Presets.Values) {

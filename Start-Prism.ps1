@@ -2,6 +2,7 @@
 [CmdletBinding()]
 param(
     [switch]$Check,
+    [switch]$Background,
     [switch]$StartMinimized,
     [string]$SettingsPath = (Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'CodexWallpaperPrism\settings.json')
 )
@@ -9,11 +10,14 @@ param(
 $ErrorActionPreference = 'Stop'
 $src = Join-Path $PSScriptRoot 'src'
 $settingsFile = [IO.Path]::GetFullPath($SettingsPath)
+$useDesktopOnFirstAttach = -not [IO.File]::Exists($settingsFile)
 $session = $null
 $script:enginePlayer = $null
 $wall = $null
 $timer = $null
 $commandServer = $null
+$dock = $null
+$frame = $null
 $signal = $null
 $gate = $null
 $ownsGate = $false
@@ -23,6 +27,10 @@ $script:notice = ''
 $script:dirty = $false
 $script:lastEdit = [datetime]::MinValue
 $script:playing = $false
+$script:exitAfter = [datetime]::MaxValue
+$script:restorePending = $true
+$script:waitingEngineProject = ''
+$script:nextEngineCheck = [datetime]::MinValue
 $statusLabels = @{
     'Active' = '壁纸已显示在 Codex 窗口'
     'Waiting for Codex' = '等待打开 Codex 桌面版'
@@ -56,6 +64,8 @@ function Select-WallpaperSource {
     if ($Path -and -not [IO.File]::Exists($Path)) { throw '找不到所选的壁纸文件。' }
     Set-PrismWallpaper -Wallpaper $wall -Path $Path
     Close-EnginePlayer
+    $script:restorePending = $false
+    $script:waitingEngineProject = ''
     $settings.Path = $Path
     $settings.ProjectPath = ''
     $panel.SourceLabel.Text = if ($Path) { [IO.Path]::GetFileName($Path) } else { '内置动态极光' }
@@ -96,6 +106,29 @@ function Select-SavedProject {
     Select-LibraryWallpaper $item
 }
 
+function Restore-PrismSource {
+    $script:restorePending = $false
+    $project = $settings.ProjectPath
+    $path = $settings.Path
+    try {
+        if (-not $project -and -not $path -and $useDesktopOnFirstAttach) {
+            $project = Get-PrismCurrentWallpaperProject
+        }
+        if ($project) { Select-SavedProject $project } else { Select-WallpaperSource $path }
+    } catch {
+        $reason = $_.Exception.GetBaseException().Message
+        Select-WallpaperSource ''
+        # Logon can precede Steam. Retain the choice even if another preference is saved.
+        $settings.ProjectPath = $project
+        $settings.Path = $path
+        if ($project -and [IO.File]::Exists($project) -and -not (Get-Process -Name 'wallpaper32','wallpaper64' -ErrorAction SilentlyContinue)) {
+            $script:waitingEngineProject = $project
+            $script:nextEngineCheck = [datetime]::UtcNow.AddSeconds(5)
+        }
+        $script:notice = "暂时显示内置极光。$reason"
+    }
+}
+
 function Sync-Wallpaper {
     if ($script:enabled) {
         $nativeStatus = $session.Tick(100 - [int]$settings.Strength)
@@ -103,6 +136,14 @@ function Sync-Wallpaper {
     } else {
         $nativeStatus = '已暂停'
         $active = $false
+    }
+    if ($active -and $script:restorePending) { Restore-PrismSource }
+    if ($active -and $script:waitingEngineProject -and [datetime]::UtcNow -ge $script:nextEngineCheck) {
+        $script:nextEngineCheck = [datetime]::UtcNow.AddSeconds(5)
+        if (Get-Process -Name 'wallpaper32','wallpaper64' -ErrorAction SilentlyContinue) {
+            $script:waitingEngineProject = ''
+            Restore-PrismSource
+        }
     }
     if ($script:playing -ne $active) {
         Set-PrismWallpaperPlayback -Wallpaper $wall -Playing $active
@@ -140,9 +181,22 @@ function New-WindowSession {
 }
 
 function Show-PrismControls {
-    if ($panel.Window.WindowState -eq 'Minimized') { $panel.Window.WindowState = 'Normal' }
-    $panel.Window.Show()
-    [void]$panel.Window.Activate()
+    Show-PrismDock -Dock $dock
+}
+
+function Set-PrismStartupPreference {
+    param([bool]$Enabled)
+    try {
+        $panel.AutoStart.IsChecked = Set-PrismAutostart -Enabled $Enabled -SourceRoot $PSScriptRoot
+    } catch {
+        $panel.AutoStart.IsChecked = Get-PrismAutostart
+        throw
+    }
+}
+
+function Request-PrismExit {
+    # Leave one dispatcher turn for the IPC worker to transmit the Quit reply.
+    $script:exitAfter = [datetime]::UtcNow.AddMilliseconds(300)
 }
 
 function Set-PrismEnabled {
@@ -163,8 +217,16 @@ function Set-PrismEnabled {
 function Invoke-PrismPanelCommand {
     param($Request)
     switch ([string]$Request.action) {
-        'Status' { }
-        'Open' { Show-PrismControls }
+        'Status' { $panel.AutoStart.IsChecked = Get-PrismAutostart }
+        'Open' {
+            $panel.AutoStart.IsChecked = Get-PrismAutostart
+            Show-PrismControls
+        }
+        'AutoStart' {
+            if ($Request.enabled -isnot [bool]) { throw '自动启动需要指定开或关。' }
+            Set-PrismStartupPreference $Request.enabled
+        }
+        'Quit' { Request-PrismExit }
         'SetPreset' {
             $name = [string]$Request.preset
             $match = $presets.Values | Where-Object { $_.Id -eq $name -or $_.Label -eq $name } | Select-Object -First 1
@@ -204,6 +266,8 @@ function Invoke-PrismPanelCommand {
         ok = $true; running = $true; processId = $PID; enabled = $script:enabled; visible = [bool]($session -and $session.Active)
         source = $panel.SourceLabel.Text; preset = $settings.Preset; material = $settings.Material
         strength = $settings.Strength; blur = $settings.Blur; notice = $script:notice
+        autoStart = [bool]$panel.AutoStart.IsChecked; dockVisible = [bool]$dock.Chip.IsVisible
+        settingsVisible = [bool]$panel.Window.IsVisible; settingsRequested = [bool]$dock.Requested
     }
 }
 
@@ -224,12 +288,17 @@ try {
     . (Join-Path $src 'PrismLibrary.ps1')
     . (Join-Path $src 'PrismEngine.ps1')
     . (Join-Path $src 'PrismCommands.ps1')
+    . (Join-Path $src 'PrismAutostart.ps1')
+    . (Join-Path $src 'PrismDock.ps1')
 
     $id = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
     $gate = [Threading.Mutex]::new($false, "Local\CodexWallpaperPrism.$id")
     try { $ownsGate = $gate.WaitOne(0) } catch [Threading.AbandonedMutexException] { $ownsGate = $true }
     $signal = [Threading.EventWaitHandle]::new($false, [Threading.EventResetMode]::AutoReset, "Local\CodexWallpaperPrism.Show.$id")
-    if (-not $ownsGate) { [void]$signal.Set(); return }
+    if (-not $ownsGate) {
+        if (-not ($Background -or $StartMinimized)) { [void]$signal.Set() }
+        return
+    }
 
     try { $settings = Read-PrismSettings $settingsFile } catch {
         $settings = New-PrismSettings
@@ -237,6 +306,8 @@ try {
     }
     $presets = Get-PrismPresets
     $panel = New-PrismPanel -Presets $presets
+    $panel.AutoStart.IsChecked = Get-PrismAutostart
+    $dock = New-PrismDock -Panel $panel
     $wall = New-PrismWallpaper -OnMediaError {
         param($message)
         $lastProject = $settings.ProjectPath
@@ -263,18 +334,7 @@ try {
     $wall.Window.Top = -32000
     $wall.Window.Show()
     $session = New-WindowSession
-    $startupNotice = $script:notice
-    try {
-        $project = $settings.ProjectPath
-        if (-not $project -and -not [IO.File]::Exists($settingsFile)) {
-            $project = Get-PrismCurrentWallpaperProject
-        }
-        if ($project) { Select-SavedProject $project } else { Select-WallpaperSource $settings.Path }
-    } catch {
-        $startupNotice = "已切回内置极光。$($_.Exception.GetBaseException().Message)"
-        Select-WallpaperSource ''
-    }
-    $script:notice = $startupNotice
+    $overlayHandle = [Windows.Interop.WindowInteropHelper]::new($wall.Window).Handle
     Set-PrismGlassMaterial -Wallpaper $wall -Material $settings.Material
     Set-PrismWallpaperBlur -Wallpaper $wall -Radius $settings.Blur
     Set-PrismWallpaperPlayback -Wallpaper $wall -Playing $false
@@ -283,6 +343,12 @@ try {
     $panel.Strength.Value = $settings.Strength
     $panel.Blur.Value = $settings.Blur
     $panel.Start.IsEnabled = $false
+    $panel.AutoStart.Add_Click({
+        try { Set-PrismStartupPreference ([bool]$panel.AutoStart.IsChecked) }
+        catch { $script:notice = $_.Exception.GetBaseException().Message }
+    })
+    $panel.CloseSettings.Add_Click({ Hide-PrismDock -Dock $dock })
+    $panel.Quit.Add_Click({ Request-PrismExit })
 
     $panel.Library.Add_Click({
         try {
@@ -345,28 +411,38 @@ try {
     })
     $commandServer = New-PrismCommandServer
     $commandHandler = { param($request) Invoke-PrismPanelCommand $request }
+    $frame = [Windows.Threading.DispatcherFrame]::new()
     $timer = [Windows.Threading.DispatcherTimer]::new()
     $timer.Interval = [timespan]::FromMilliseconds(100)
     $timer.Add_Tick({
         try {
+            if ([datetime]::UtcNow -ge $script:exitAfter) {
+                foreach ($child in @($panel.Window.OwnedWindows)) { $child.Close() }
+                $frame.Continue = $false
+                return
+            }
             if ($signal.WaitOne(0)) { Show-PrismControls }
             Invoke-PrismCommandPoll -Server $commandServer -Handler $commandHandler
             Sync-Wallpaper
+            $target = if ($session) { $session.TargetHandle } else { [IntPtr]::Zero }
+            Update-PrismDock -Dock $dock -Target $target -Overlay $overlayHandle
+            Set-PrismDockTheme -Dock $dock -Material $settings.Material
             if ($script:dirty -and ([datetime]::UtcNow - $script:lastEdit).TotalMilliseconds -ge 600) {
                 $script:dirty = $false
                 try { Save-PrismSettings $settingsFile $settings } catch { $script:notice = "设置未能保存。$($_.Exception.Message)" }
             }
         } catch { Set-StatusText "窗口同步失败。$($_.Exception.Message)" }
     })
-    if ($StartMinimized) { $panel.Window.ShowActivated = $false; $panel.Window.WindowState = 'Minimized' }
+    if (-not ($Background -or $StartMinimized)) { Show-PrismControls }
     $timer.Start()
-    [void]$panel.Window.ShowDialog()
+    [Windows.Threading.Dispatcher]::PushFrame($frame)
 } catch {
-    if ($Check -or $PSBoundParameters['ErrorAction'] -eq 'Stop') { throw }
+    if ($Check -or $Background -or $PSBoundParameters['ErrorAction'] -eq 'Stop') { throw }
     [void][Windows.MessageBox]::Show($_.Exception.Message, 'Codex Wallpaper Prism', 'OK', 'Error')
 } finally {
     if ($timer) { $timer.Stop() }
     if ($commandServer) { Close-PrismCommandServer -Server $commandServer }
+    if ($dock) { Close-PrismDock -Dock $dock }
     Close-EnginePlayer
     if ($session) { $session.Dispose() }
     if ($wall) { Close-PrismWallpaper -Wallpaper $wall }

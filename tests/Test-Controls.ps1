@@ -3,9 +3,11 @@
 param([switch]$Workshop)
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName WindowsBase,PresentationFramework,PresentationCore
+$app = [Windows.Application]::new()
+$app.ShutdownMode = 'OnExplicitShutdown'
 $root = Split-Path -Parent $PSScriptRoot
 $testFile = Join-Path ([IO.Path]::GetTempPath()) (([guid]::NewGuid().ToString()) + '.json')
-$run = [pscustomobject]@{ Stage = 0; Failure = ''; Finished = $false; Limit = [datetime]::UtcNow.AddSeconds(15) }
+$run = [pscustomobject]@{ Stage = 0; Opened = $false; Failure = ''; Finished = $false; Limit = [datetime]::UtcNow.AddSeconds(15) }
 $pick = [pscustomobject]@{ Item = $null; Failure = '' }
 $pickerDriver = [Windows.Threading.DispatcherTimer]::new()
 $pickerDriver.Interval = [timespan]::FromMilliseconds(120)
@@ -35,9 +37,9 @@ $driver = [Windows.Threading.DispatcherTimer]::new()
 $driver.Interval = [timespan]::FromMilliseconds(180)
 $driver.Add_Tick({
     $window = $null
-    foreach ($source in [Windows.PresentationSource]::CurrentSources) {
-        if ($source.RootVisual -is [Windows.Window] -and $source.RootVisual.Title -eq 'Codex Wallpaper Prism') {
-            $window = $source.RootVisual
+    foreach ($candidate in $app.Windows) {
+        if ($candidate.Title -eq 'Codex Wallpaper Prism') {
+            $window = $candidate
             break
         }
     }
@@ -53,7 +55,16 @@ $driver.Add_Tick({
         switch ($run.Stage) {
             0 {
                 if ($preset.SelectedValue -ne 'Crystal' -or $strength.Value -ne 20) { throw 'Default config was not applied.' }
+                if ((-not $run.Opened -and $window.IsVisible) -or $window.ShowInTaskbar) { throw 'Background launch exposed a settings window.' }
                 if ($Workshop) {
+                    if (-not $run.Opened) {
+                        $chip = $app.Windows | Where-Object { $_.IsVisible -and $_.FindName('PrismEntry') } | Select-Object -First 1
+                        if (-not $chip) { return }
+                        $chip.FindName('PrismEntry').RaiseEvent($click)
+                        $run.Opened = $true
+                        return
+                    }
+                    if (-not $window.IsVisible) { return }
                     $run.Limit = [datetime]::UtcNow.AddSeconds(35)
                     $pickerDriver.Start()
                     $window.FindName('Library').RaiseEvent($click)
@@ -87,18 +98,18 @@ $driver.Add_Tick({
                 if ($saved.Strength -ne 28 -or $saved.Blur -ne 4 -or $saved.Material -ne 'prism') { throw 'Saved config is inconsistent.' }
                 $run.Finished = $true
                 $driver.Stop()
-                $window.Close()
+                $window.FindName('Quit').RaiseEvent($click)
             }
         }
     } catch {
         $run.Failure = $_.Exception.Message
         $driver.Stop()
-        $window.Close()
+        $window.FindName('Quit').RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Button]::ClickEvent))
     }
 }.GetNewClosure())
 try {
     $driver.Start()
-    & (Join-Path $root 'Start-Prism.ps1') -StartMinimized -SettingsPath $testFile -ErrorAction Stop
+    & (Join-Path $root 'Start-Prism.ps1') -Background -SettingsPath $testFile -ErrorAction Stop
     if ($run.Failure) { throw $run.Failure }
     if (-not $run.Finished) { throw 'The panel did not open. Close the other running Prism instance and retry.' }
     . (Join-Path $root 'src/PrismSettings.ps1')
