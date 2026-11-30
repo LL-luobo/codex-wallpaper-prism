@@ -9,14 +9,15 @@ namespace CodexPrism
     public sealed class PrismWindowMotion : IDisposable
     {
         private const uint LocationChanged = 0x800B, MoveStart = 0x000A, MoveEnd = 0x000B;
+        private const uint Previous = 3;
         private readonly Dispatcher dispatcher = Dispatcher.CurrentDispatcher;
         private readonly WinEventProc callback;
         private readonly Action align;
         private readonly DispatcherTimer moving;
-        private IntPtr locationHook, dragHook;
+        private IntPtr locationHook, dragHook, lastAbove;
         private DispatcherOperation pending;
         private Rect lastBounds;
-        private bool hasBounds, dragging, disposed;
+        private bool hasBounds, dragging, releasePending, disposed;
         private long lastMotion;
         public IntPtr Target { get; private set; }
 
@@ -45,6 +46,7 @@ namespace CodexPrism
                 locationHook = SetWinEventHook(LocationChanged, LocationChanged, IntPtr.Zero, callback, process, thread, 0);
                 dragHook = SetWinEventHook(MoveStart, MoveEnd, IntPtr.Zero, callback, process, thread, 0);
                 hasBounds = TryBounds(out lastBounds);
+                lastAbove = GetWindow(target, Previous);
             }
             else if (target != IntPtr.Zero)
             {
@@ -58,8 +60,16 @@ namespace CodexPrism
         {
             if (disposed || window != Target || window == IntPtr.Zero) return;
             if (kind == LocationChanged && (objectId != 0 || childId != 0)) return;
-            if (kind == MoveStart) dragging = true;
-            if (kind == MoveEnd) dragging = false;
+            if (kind == MoveStart)
+            {
+                dragging = true;
+                releasePending = false;
+            }
+            if (kind == MoveEnd)
+            {
+                dragging = false;
+                releasePending = true;
+            }
             StartFrameTracking();
             if (pending == null)
                 pending = dispatcher.BeginInvoke(DispatcherPriority.Render, new Action(Flush));
@@ -74,12 +84,25 @@ namespace CodexPrism
         private void Flush()
         {
             pending = null;
-            if (!disposed && NoticeMotion()) align();
+            if (!disposed) AlignIfNeeded();
+        }
+
+        private void AlignIfNeeded()
+        {
+            if (Target == IntPtr.Zero) return;
+            // Windows can raise the host at button-up, or a few frames later,
+            // without issuing another location change. Keep checking its z-order
+            // neighbour until the existing frame timer goes idle.
+            bool moved = NoticeMotion();
+            if (!moved && !releasePending && GetWindow(Target, Previous) == lastAbove) return;
+            releasePending = false;
+            align();
+            lastAbove = GetWindow(Target, Previous);
         }
 
         private void OnMovingFrame(object sender, EventArgs args)
         {
-            if (NoticeMotion()) align();
+            AlignIfNeeded();
             // A missed move-end must not leave a permanent high-rate timer running.
             long idle = Stopwatch.GetTimestamp() - lastMotion;
             if (idle > Stopwatch.Frequency * (dragging ? 2.0 : 0.18))
@@ -115,6 +138,7 @@ namespace CodexPrism
             if (pending != null) { pending.Abort(); pending = null; }
             moving.Stop();
             dragging = false;
+            releasePending = false;
             hasBounds = false;
         }
 
@@ -133,6 +157,7 @@ namespace CodexPrism
         [DllImport("user32.dll")] private static extern bool UnhookWinEvent(IntPtr hook);
         [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr window, out uint process);
         [DllImport("user32.dll")] private static extern bool IsIconic(IntPtr window);
+        [DllImport("user32.dll")] private static extern IntPtr GetWindow(IntPtr window, uint command);
         [DllImport("user32.dll")] private static extern bool IsWindowVisible(IntPtr window);
         [DllImport("dwmapi.dll")] private static extern int DwmGetWindowAttribute(IntPtr window, int attr, out Rect rect, int size);
     }

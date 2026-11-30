@@ -493,7 +493,7 @@ try {
     $commandServer = New-PrismCommandServer
     $motion = [CodexPrism.PrismWindowMotion]::new([Action]{
         try {
-            if ($session -and $session.Active -and $session.TargetHandle -eq $motion.Target) {
+            if ($session -and $session.TargetHandle -eq $motion.Target) {
                 [void]$session.Tick(100 - [int]$settings.Strength)
                 if ($session.Active) { $wall.Shape.Update($session.TargetHandle) }
             }

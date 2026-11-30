@@ -1,5 +1,5 @@
 # Windows PowerShell 5.1. -Live briefly moves the unmaximized Codex window and checks
-# its installed wallpaper renderer from another process. The default uses two test windows.
+# its installed wallpaper renderer from another process. The default uses isolated test windows.
 [CmdletBinding()]
 param([switch]$Live, [switch]$MeasureOnly, [switch]$WithSettings)
 $ErrorActionPreference = 'Stop'
@@ -8,6 +8,7 @@ Add-Type -AssemblyName PresentationFramework, WindowsBase
 Add-Type -Path (Join-Path $src 'PrismWindowMotion.cs') -ReferencedAssemblies ([Windows.Threading.Dispatcher].Assembly.Location)
 Add-Type -TypeDefinition @'
 using System;
+using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Text;
 public static class MotionProbe {
@@ -26,6 +27,39 @@ public static class MotionProbe {
     [DllImport("user32")] public static extern IntPtr SetThreadDpiAwarenessContext(IntPtr ctx);
     [DllImport("user32")] private static extern bool GetWindowRect(IntPtr hwnd, out Rect r);
     [DllImport("user32")] private static extern bool SetWindowPos(IntPtr hwnd, IntPtr after, int x, int y, int w, int h, uint flags);
+    [DllImport("user32")] private static extern IntPtr GetWindow(IntPtr hwnd, uint command);
+    [DllImport("user32")] public static extern void NotifyWinEvent(uint kind, IntPtr hwnd, int objectId, int childId);
+    public static bool ImmediatelyAbove(IntPtr window, IntPtr below) {
+        return GetWindow(below, 3) == window;
+    }
+    public static bool IsAbove(IntPtr window, IntPtr below) {
+        bool found = false;
+        EnumWindows(delegate(IntPtr current, IntPtr unused) {
+            if (current == window) found = true;
+            return !found && current != below;
+        }, IntPtr.Zero);
+        return found;
+    }
+    public static void PlaceBehind(IntPtr window, IntPtr above) {
+        if (!SetWindowPos(window, above, 0, 0, 0, 0, 0x213))
+            throw new InvalidOperationException("Could not reorder the test windows.");
+    }
+    public static Action BindWallpaperPlacement(object session, IntPtr host) {
+        // Use the same native placement as Tick; the signed Codex discovery predicate
+        // must never accept a test window as a real desktop app.
+        var method = session.GetType().GetMethod("TryPlaceWallpaper", BindingFlags.Instance | BindingFlags.NonPublic);
+        var boundsType = method.GetParameters()[1].ParameterType;
+        return delegate {
+            Rect frame = Bounds(host, true);
+            object bounds = Activator.CreateInstance(boundsType);
+            boundsType.GetField("Left").SetValue(bounds, frame.Left);
+            boundsType.GetField("Top").SetValue(bounds, frame.Top);
+            boundsType.GetField("Right").SetValue(bounds, frame.Right);
+            boundsType.GetField("Bottom").SetValue(bounds, frame.Bottom);
+            if (!(bool)method.Invoke(session, new object[] { host, bounds }))
+                throw new InvalidOperationException("The real wallpaper placement did not complete.");
+        };
+    }
     [DllImport("dwmapi")] private static extern int DwmGetWindowAttribute(IntPtr hwnd, int attr, out Rect r, int size);
     public static IntPtr OwnedWindow(uint pid,string title) {
         IntPtr found=IntPtr.Zero;
@@ -56,7 +90,7 @@ function Pump-MotionMessages {
         [Windows.Threading.DispatcherPriority]::ApplicationIdle, [Action]{ $frame.Continue = $false }.GetNewClosure())
     [Windows.Threading.Dispatcher]::PushFrame($frame)
 }
-$sample = $mirror = $watcher = $origin = $null
+$sample = $mirror = $watcher = $origin = $cover = $session = $hook = $null
 $lastX = $lastY = $null
 $prevDpi = [MotionProbe]::SetThreadDpiAwarenessContext([IntPtr](-4))
 try {
@@ -79,8 +113,11 @@ try {
             $panelHandle = [MotionProbe]::OwnedWindow($state.processId,'Codex Wallpaper Prism')
         }
     } else {
+        Add-Type -Path (Join-Path $src 'PrismNative.cs')
+        Add-Type -Path (Join-Path $src 'PrismDockNative.cs')
         $sample = [Windows.Window]::new()
         $mirror = [Windows.Window]::new()
+        $mirror.AllowsTransparency = $true
         foreach ($w in $sample,$mirror) {
             $w.WindowStyle='None'; $w.ResizeMode='NoResize'; $w.ShowActivated=$false
             $w.ShowInTaskbar=$false; $w.Width=250; $w.Height=140
@@ -88,10 +125,25 @@ try {
         }
         $target = [Windows.Interop.WindowInteropHelper]::new($sample).Handle
         $overlay = [Windows.Interop.WindowInteropHelper]::new($mirror).Handle
-        $watcher = [CodexPrism.PrismWindowMotion]::new([Action]{
-            $bounds = [MotionProbe]::Bounds($target,$true)
-            [MotionProbe]::Move($overlay,$bounds.Left,$bounds.Top)
-        }.GetNewClosure())
+        [CodexPrism.PrismDockNative]::Prepare($target, $true)
+        $session = [CodexPrism.PrismWindowSession]::new($overlay, [Action[double]]{param($alpha) $mirror.Opacity=$alpha}.GetNewClosure())
+        $align = [MotionProbe]::BindWallpaperPlacement($session, $target)
+        $align.Invoke()
+        Pump-MotionMessages
+        $messages = @{Visibility=0; Size=0}
+        $hook = [Windows.Interop.HwndSourceHook]{
+            param($hwnd,$msg,$wp,$lp,[ref]$handled)
+            if ($msg -eq 0x18) { $messages.Visibility++ } # WM_SHOWWINDOW
+            if ($msg -eq 0x46) { # WM_WINDOWPOSCHANGING
+                $flags = [Runtime.InteropServices.Marshal]::ReadInt32($lp, 2 * [IntPtr]::Size + 16)
+                if ($flags -band 0xC0) { $messages.Visibility++ } # SWP_SHOWWINDOW or SWP_HIDEWINDOW
+                if (-not ($flags -band 1)) { $messages.Size++ }  # SWP_NOSIZE
+            }
+            return [IntPtr]::Zero
+        }.GetNewClosure()
+        $source = [Windows.Interop.HwndSource]::FromHwnd($overlay)
+        $source.AddHook($hook)
+        $watcher = [CodexPrism.PrismWindowMotion]::new($align)
         $watcher.Watch($target)
     }
     $origin = [MotionProbe]::Bounds($target,$false)
@@ -134,12 +186,54 @@ try {
     $median = $sorted[[int]($sorted.Count/2)]
     if (-not $MeasureOnly -and $median -ge 70) { throw ('Motion still runs at the old polling cadence: {0:N1} ms median.' -f $median) }
     '{0} window moves, median alignment {1:N1} ms, p95 {2:N1} ms.' -f $times.Count,$median,$sorted[22]
+    if (-not $Live) {
+        # At button-up the shell can raise the host without changing its final rectangle.
+        # Use three real HWNDs and the real event hook. No periodic discovery tick runs here.
+        $cover = [Windows.Window]::new()
+        $cover.WindowStyle='None'; $cover.ResizeMode='NoResize'; $cover.ShowActivated=$false
+        $cover.ShowInTaskbar=$false; $cover.Width=60; $cover.Height=40
+        $cover.WindowStartupLocation='Manual'; $cover.Left=$sample.Left; $cover.Top=$sample.Top; $cover.Show()
+        $coverHandle = [Windows.Interop.WindowInteropHelper]::new($cover).Handle
+        [CodexPrism.PrismDockNative]::Prepare($coverHandle, $true)
+        [MotionProbe]::PlaceBehind($overlay, $coverHandle)
+        [MotionProbe]::PlaceBehind($target, $overlay)
+        $latencies = foreach ($delay in 0,38,0,38) {
+            $align.Invoke()
+            [MotionProbe]::NotifyWinEvent(0xA, $target, 0, 0) # EVENT_SYSTEM_MOVESIZESTART
+            Pump-MotionMessages
+            if ($delay -eq 0) { [MotionProbe]::PlaceBehind($overlay, $target) }
+            [MotionProbe]::NotifyWinEvent(0xB, $target, 0, 0) # EVENT_SYSTEM_MOVESIZEEND
+            if ($delay) {
+                $clock.Restart()
+                while ($clock.ElapsedMilliseconds -lt $delay) { Pump-MotionMessages; [Threading.Thread]::Sleep(1) }
+                [MotionProbe]::PlaceBehind($overlay, $target)
+            }
+            if ([MotionProbe]::ImmediatelyAbove($overlay, $target)) { throw 'Fixture did not expose the host.' }
+            $clock.Restart()
+            do {
+                Pump-MotionMessages
+                if (-not [MotionProbe]::Presented($overlay)) { throw 'Wallpaper was hidden during drag release.' }
+                if ([MotionProbe]::ImmediatelyAbove($overlay, $target)) { break }
+                [Threading.Thread]::Sleep(1)
+            } while ($clock.ElapsedMilliseconds -lt 200)
+            if (-not [MotionProbe]::ImmediatelyAbove($overlay, $target)) { -1; continue }
+            if (-not [MotionProbe]::IsAbove($coverHandle, $overlay)) { throw 'Wallpaper covered the other test window.' }
+            $clock.ElapsedMilliseconds
+        }
+        if ($latencies -contains -1) { throw "Wallpaper stayed behind the stationary host after drag release (immediate/late, ms: $latencies)." }
+        if (-not $MeasureOnly -and @($latencies | Sort-Object)[2] -ge 100) { throw "Release correction reached the 100 ms discovery interval: $latencies" }
+        if ($messages.Visibility -or $messages.Size) { throw "Moving or releasing a fixed-size wallpaper issued $($messages.Visibility) visibility and $($messages.Size) resize requests." }
+        "Stationary drag releases repaired z-order after $latencies ms; no show/hide or resize, occluder stayed above wallpaper."
+    }
 } finally {
     if ($origin -and $null -ne $lastX) {
         $current = [MotionProbe]::Bounds($target,$false)
         if ($current.Left -eq $lastX -and $current.Top -eq $lastY) { [MotionProbe]::Move($target,$origin.Left,$origin.Top) }
     }
     if ($watcher) { $watcher.Dispose() }
+    if ($source -and $hook) { $source.RemoveHook($hook) }
+    if ($session) { $session.Dispose() }
+    if ($cover) { $cover.Close() }
     if ($mirror) { $mirror.Close() }
     if ($sample) { $sample.Close() }
     if ($prevDpi -ne [IntPtr]::Zero) { [void][MotionProbe]::SetThreadDpiAwarenessContext($prevDpi) }

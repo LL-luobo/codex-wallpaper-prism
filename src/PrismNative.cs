@@ -132,27 +132,14 @@ namespace CodexPrism
                     lastAlpha = alpha;
                 }
 
-                IntPtr aboveTarget = GetWindow(cachedTarget, Previous);
-                bool ordered = aboveTarget == wallpaper;
-                Rect current;
-                bool positioned = GetWindowRect(wallpaper, out current) && current.Equals(bounds);
-                bool visible = IsWindowVisible(wallpaper);
-                if (!ordered || !positioned || !visible)
+                if (!TryPlaceWallpaper(cachedTarget, bounds))
                 {
-                    // Inserting after the last topmost window can promote an ordinary window
-                    // into the topmost band. HWND_TOP preserves our non-topmost status.
-                    if (!ordered && aboveTarget != IntPtr.Zero && (GetWindowLong(aboveTarget, ExStyle) & Topmost) != 0)
-                        aboveTarget = IntPtr.Zero;
-                    uint flags = NoFocus | NoOwnerZOrder | Show;
-                    if (ordered) flags |= NoZOrder;
-                    if (positioned) flags |= NoMove | NoSize;
-                    if (GetForegroundWindow() != foreground ||
-                        !SetWindowPos(wallpaper, aboveTarget, bounds.Left, bounds.Top,
-                                      bounds.Right - bounds.Left, bounds.Bottom - bounds.Top, flags))
-                        return Hide("Waiting for Codex window position");
+                    // A drop can change foreground and z-order while we are reading
+                    // them. Retry from a fresh snapshot before changing visibility or playback.
+                    if (!IsTarget(cachedTarget) || (GetWindowLong(cachedTarget, ExStyle) & Topmost) != 0 ||
+                        !TryPlaceWallpaper(cachedTarget, bounds))
+                        return Hide("Waiting for Codex window order");
                 }
-                if (GetForegroundWindow() != foreground || GetWindow(cachedTarget, Previous) != wallpaper)
-                    return Hide("Waiting for Codex window order");
                 Active = true;
                 return "Active";
             }
@@ -160,6 +147,30 @@ namespace CodexPrism
             {
                 if (previousDpi != IntPtr.Zero) SetThreadDpiAwarenessContext(previousDpi);
             }
+        }
+
+        private bool TryPlaceWallpaper(IntPtr target, Rect bounds)
+        {
+            IntPtr foreground = GetForegroundWindow();
+            IntPtr above = GetWindow(target, Previous);
+            Rect current;
+            bool known = GetWindowRect(wallpaper, out current);
+            bool sameOrigin = known && current.Left == bounds.Left && current.Top == bounds.Top;
+            int width = bounds.Right - bounds.Left, height = bounds.Bottom - bounds.Top;
+            bool sameSize = known && current.Right - current.Left == width && current.Bottom - current.Top == height;
+            bool visible = IsWindowVisible(wallpaper);
+            if (sameOrigin && sameSize && visible && above == wallpaper) return true;
+
+            uint flags = NoFocus | NoOwnerZOrder;
+            if (sameOrigin) flags |= NoMove;
+            if (sameSize) flags |= NoSize;
+            if (!visible) flags |= Show;
+            if (above == wallpaper) flags |= NoZOrder;
+            // Use HWND_TOP at the boundary without promoting the wallpaper to topmost.
+            else if (above != IntPtr.Zero && (GetWindowLong(above, ExStyle) & Topmost) != 0) above = IntPtr.Zero;
+            return GetForegroundWindow() == foreground &&
+                SetWindowPos(wallpaper, above, bounds.Left, bounds.Top, width, height, flags) &&
+                GetWindow(target, Previous) == wallpaper;
         }
 
         private string Hide(string reason)
