@@ -1,6 +1,6 @@
 {
   "name": "codex-wallpaper-prism",
-  "version": "1.4.0",
+  "version": "1.4.1",
   "private": true,
   "description": "Wallpaper Engine backgrounds and glass settings for the Codex desktop app on Windows",
   "type": "module",

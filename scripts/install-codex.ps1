@@ -2,10 +2,13 @@
 [CmdletBinding()]
 param(
     [string]$MarketplaceRoot = (Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'CodexWallpaperPrism/marketplace'),
-    [string]$ArchivePath = (Join-Path (Split-Path -Parent $PSScriptRoot) 'dist/codex-wallpaper-prism.zip'),
+    [string]$ArchivePath,
     [string]$CodexCli
 )
 $ErrorActionPreference = 'Stop'
+if (-not $ArchivePath) {
+    $ArchivePath = Join-Path (Split-Path -Parent $PSScriptRoot) 'dist/codex-wallpaper-prism.zip'
+}
 if (-not $CodexCli) {
     $cli = Get-Command codex.exe,codex.cmd -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
     if (-not $cli) { throw 'Install a Codex CLI with the plugin command or import dist/codex-wallpaper-prism.zip in the Codex app.' }

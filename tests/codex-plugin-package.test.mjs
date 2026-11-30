@@ -82,23 +82,37 @@ test('deterministic plugin archive resolves its manifest, skill, assets and cont
       writeFileSync(path, value);
     }
     let runtime = join(extracted, prefix);
-    // Optional native Codex install verification, confined to a disposable local profile.
-    if (process.env.PRISM_TEST_CODEX_CLI && process.platform === 'win32') {
+    if (process.platform === 'win32') {
+      // Exercise the npm entry point and its default archive path even on CI
+      // workers without Codex, using a disposable marketplace in both cases.
       const home = join(scratch, 'profile');
       mkdirSync(home);
-      const zipPath = join(scratch, 'plugin.zip');
-      writeFileSync(zipPath, archive);
-      const options = { cwd: scratch, env: { ...process.env, CODEX_HOME: home }, encoding: 'utf8', windowsHide: true, timeout: 45000 };
       const market = 'wallpaper-prism-local';
-      const install = () => execFileSync('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass',
-        '-File', join(repo, 'scripts/install-codex.ps1'), '-MarketplaceRoot', join(scratch, 'local'),
-        '-ArchivePath', zipPath, '-CodexCli', process.env.PRISM_TEST_CODEX_CLI], options);
+      const local = join(scratch, 'local');
+      const cli = process.env.PRISM_TEST_CODEX_CLI;
+      const stub = join(scratch, 'codex-test.ps1');
+      const log = join(scratch, 'codex-calls.txt');
+      if (!cli) writeFileSync(stub, "[IO.File]::AppendAllText($env:PRISM_INSTALL_LOG, ($args -join '|') + [Environment]::NewLine)\nexit 0\n");
+      const options = { cwd: repo, encoding: 'utf8', windowsHide: true, timeout: 60000, env: {
+        ...process.env, CODEX_HOME: home, PRISM_INSTALL_MARKET: local, PRISM_INSTALL_CLI: cli || stub, PRISM_INSTALL_LOG: log,
+      } };
+      const install = () => execFileSync('powershell.exe', ['-NoProfile', '-Command',
+        '& npm.cmd run install:local -- -MarketplaceRoot $env:PRISM_INSTALL_MARKET -CodexCli $env:PRISM_INSTALL_CLI; exit $LASTEXITCODE'], options);
       install();
-      install(); // Updating the same marketplace/ZIP is safe.
-      const installed = JSON.parse(execFileSync(process.env.PRISM_TEST_CODEX_CLI,
-        ['plugin', 'list', '--marketplace', market, '--json'], options)).installed;
-      assert.ok(installed.some(item => item.name === manifest.name && item.enabled && item.version === manifest.version));
-      runtime = join(home, 'plugins/cache', market, manifest.name, manifest.version, prefix);
+      const catalog = JSON.parse(readFileSync(join(local, '.agents/plugins/marketplace.json'), 'utf8'));
+      assert.equal(catalog.name, market);
+      const snapshot = join(local, catalog.plugins.find(item => item.name === manifest.name).source.path);
+      assert.deepEqual(readFileSync(join(snapshot, '.codex-plugin/plugin.json')), files.get('.codex-plugin/plugin.json'));
+      if (cli) {
+        install(); // Updating the same marketplace/ZIP is safe.
+        const installed = JSON.parse(execFileSync(cli, ['plugin', 'list', '--marketplace', market, '--json'], options)).installed;
+        assert.ok(installed.some(item => item.name === manifest.name && item.enabled && item.version === manifest.version));
+        runtime = join(home, 'plugins/cache', market, manifest.name, manifest.version, prefix);
+      } else {
+        assert.deepEqual(readFileSync(log, 'utf8').trimEnd().split(/\r?\n/), [
+          'plugin|marketplace|add|' + local, 'plugin|add|' + manifest.name + '@' + market,
+        ]);
+      }
     }
     const library = join(scratch, '431960');
     mkdirSync(library);
