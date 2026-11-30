@@ -13,10 +13,12 @@
 1. 点标题栏的 **壁纸** 展开设置。按钮的图标和文字适应标题栏的深浅色，边框与悬停色随玻璃材质变化。它仅在标题栏有可用空位时显示。窗口缩窄或全屏隐藏标题栏时，可以在 Codex 里说「打开壁纸设置」。再次点击按钮、按 **Esc** 或关闭设置，都能收起浮层并继续播放。
 2. 勾选 **打开 Codex 时自动显示壁纸**。Prism 会在当前用户登录 Windows 时静默运行，等 Codex 打开后恢复壁纸。关闭再打开 Codex 也会重新连接。取消勾选即可移除该启动项。
 3. 点 **Wallpaper Engine 壁纸库**，按标题或创意工坊 ID 搜索，选中壁纸并确认。库中也会列出 Wallpaper Engine 自带的项目。Steam 库在自定义位置时，可以手动选择 `steamapps\workshop\content\431960`。**使用当前壁纸**会重新读取 Wallpaper Engine 为 Monitor0 保存的项目。有多个屏幕时，也可以在库里单独选另一张。
-4. 在 **玻璃预设** 中选择材质。**壁纸强度**控制画面与 Codex 的混合比例，**壁纸模糊**调节背景的柔和程度。手动调整会保留当前材质。
+4. 在 **玻璃预设** 中选择材质。**壁纸强度**控制画面与 Codex 的混合比例，**背景模糊**调节背景的柔和程度。设置面板会把它下方的动态壁纸单独磨砂，文字和控件保持清晰。手动调整会保留当前材质。
 5. 暂停壁纸后，仍可通过 **壁纸** 按钮恢复播放。要结束本次后台运行，请在设置中选择退出。也可以在 Codex 里说「搜索我下载的风景壁纸」或「把玻璃效果切换成虹彩棱镜」。
 
 适用于 Windows Microsoft Store 版 Codex。窗口层使用系统自带的 Windows PowerShell 5.1 和 .NET Framework/WPF。扫描 Steam 库需要 Node.js 22 或更高版本。播放场景和网页壁纸时，请同时运行 Wallpaper Engine。
+
+![玻璃设置面板在示例壁纸上的实际渲染效果](codex-glass-panel.png)
 
 ## 实现与范围
 
@@ -34,7 +36,7 @@
 
 控制面板也支持单独选本地图片、视频或内置极光。玻璃反光、边缘高光和壁纸模糊作用于整窗，文字对比度会随壁纸强度变化。本版没有逐气泡磨砂或网页壁纸鼠标交互。
 
-其他应用遮住 Codex 时，图层跟随 Codex 的窗口顺序。最小化 Codex 或切换到没有 Codex 窗口的虚拟桌面时，图层隐藏并暂停播放。「始终置顶」模式需要先关闭。
+拖动 Codex 时，Prism 订阅当前窗口的位置变化事件，将壁纸、标题栏按钮和设置浮层重新对齐。拖动期间还会按帧检查位置，静止后结束高频检查。其他应用遮住 Codex 时，图层跟随 Codex 的窗口顺序。最小化 Codex 或切换到没有 Codex 窗口的虚拟桌面时，图层隐藏并暂停播放。「始终置顶」模式需要先关闭。
 
 壁纸和玻璃偏好保存在 `%LOCALAPPDATA%\CodexWallpaperPrism\settings.json`。启用自动启动时，Prism 会把运行所需的文件复制到同一数据目录，并在当前用户的 Windows 启动文件夹建立快捷方式。设置浮层和壁纸由这个后台组件绘制。退出 Prism 后立即恢复 Codex 原有外观。
 
@@ -50,6 +52,8 @@ powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\tests\Test-Prism.
 powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\tests\Test-Controls.ps1
 powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\tests\Test-Library.ps1
 powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\tests\Test-Autostart.ps1
+powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\tests\Test-PanelGlass.ps1
+powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\tests\Test-WindowMotion.ps1
 ```
 
 `Test-Prism.ps1 -VideoSample 'C:\media\sample.mp4'` 可验证系统解码、静音和循环。`Test-Controls.ps1 -Workshop` 会用真实控制面板查找、选中并记住一张已下载的视频壁纸。`Test-Engine.ps1 -ProjectPath '…\project.json'` 会验证 Wallpaper Engine 输出了不同的实时帧、独立播放器关闭且桌面分配得到保留。

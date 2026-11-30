@@ -11,7 +11,12 @@ namespace CodexPrism
         private const int ExStyle = -20, Topmost = 8, ToolWindow = 0x80, NoActivate = 0x08000000;
         private static readonly uint ProcessId = (uint)Process.GetCurrentProcess().Id;
         [StructLayout(LayoutKind.Sequential)]
-        public struct Rect { public int Left, Top, Right, Bottom; }
+        public struct Rect {
+            public int Left, Top, Right, Bottom;
+            public Rect Offset(int x, int y) {
+                return new Rect { Left = Left + x, Right = Right + x, Top = Top + y, Bottom = Bottom + y };
+            }
+        }
         [StructLayout(LayoutKind.Sequential)]
         private struct MonitorInfo { public int Size; public Rect Monitor, Work; public int Flags; }
         public sealed class Layout {
@@ -70,7 +75,7 @@ namespace CodexPrism
                     Chip = FindCaptionChip(host, frame, band, monitor.Work, dpi),
                     TitleBottom = band.Bottom,
                     Panel = new Rect { Left = Math.Max(left + inset, edge - Px(418, scale)), Top = panelY,
-                                       Right = edge, Bottom = Math.Min(bottom - inset, panelY + Px(650, scale)) },
+                                       Right = edge, Bottom = Math.Min(bottom - inset, panelY + Px(530, scale)) },
                     Dialog = new Rect { Left = Math.Max(left + inset, edge - Px(824, scale)), Top = panelY,
                                         Right = edge, Bottom = Math.Min(bottom - inset, panelY + Px(566, scale)) }
                 };
@@ -112,11 +117,14 @@ namespace CodexPrism
             int start = Math.Max(work.Left, frame.Left + (frame.Right - frame.Left) / 2 + halfTitle + gap);
             int end = Math.Min(band.Right - gap, work.Right);
             if (end - start < width || work.Top > band.Top || work.Bottom < band.Bottom) return new Rect();
-            // Include the visible search interval and current caption dimensions in the cache key.
-            Rect search = new Rect { Left = start, Right = end, Top = band.Top, Bottom = band.Bottom };
+            // A window translation preserves its caption controls. Cache in host coordinates
+            // so dragging does not repeat cross-process hit tests for every screen position.
+            Rect search = new Rect { Left = start - frame.Left, Right = end - frame.Left,
+                Top = band.Top - frame.Top, Bottom = band.Bottom - frame.Top };
             long now = Stopwatch.GetTimestamp();
             if (host == cachedCaptionHost && search.Equals(cachedBand) && cachedDpi == dpi &&
-                titleLength == cachedTitleLength && now < nextCaptionCheck) return cachedChip;
+                titleLength == cachedTitleLength && now < nextCaptionCheck)
+                return cachedChip.Right > cachedChip.Left ? cachedChip.Offset(frame.Left, frame.Top) : new Rect();
             cachedCaptionHost = host; cachedBand = search; cachedDpi = dpi; cachedTitleLength = titleLength;
             nextCaptionCheck = now + Stopwatch.Frequency / 3;
             cachedChip = new Rect();
@@ -141,7 +149,10 @@ namespace CodexPrism
                         if (hit != 2) { free = false; break; }
                     }
                 }
-                if (free) { cachedChip = candidate; break; }
+                if (free) {
+                    cachedChip = candidate.Offset(-frame.Left, -frame.Top);
+                    return candidate;
+                }
             }
             return cachedChip;
         }

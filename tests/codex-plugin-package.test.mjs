@@ -58,7 +58,8 @@ test('deterministic plugin archive resolves its manifest, skill, assets and cont
   const runtimeFiles = JSON.parse(files.get(prefix + 'scripts/codex-runtime.json').toString('utf8'));
   assert.deepEqual([...files.keys()].filter(name => name.startsWith(prefix)).map(name => name.slice(prefix.length)).sort(),
     [...runtimeFiles].sort());
-  for (const path of ['src/PrismAutostart.ps1', 'src/PrismDock.ps1', 'src/PrismDockNative.cs']) {
+  for (const path of ['src/PrismAutostart.ps1', 'src/PrismDock.ps1', 'src/PrismDockNative.cs',
+    'src/PrismDockTheme.ps1', 'src/PrismPanelControls.xaml', 'src/PrismPanelGlass.ps1', 'src/PrismWindowMotion.cs']) {
     assert.ok(files.has(prefix + path), 'Missing window/startup component: ' + path);
   }
   const allowedRoots = new Set(['.codex-plugin/plugin.json', skill + '/SKILL.md', 'assets/logo.svg']);

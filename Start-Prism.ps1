@@ -16,6 +16,7 @@ $script:enginePlayer = $null
 $wall = $null
 $timer = $null
 $commandServer = $null
+$motion = $null
 $dock = $null
 $frame = $null
 $signal = $null
@@ -308,6 +309,7 @@ try {
     $panel = New-PrismPanel -Presets $presets
     $panel.AutoStart.IsChecked = Get-PrismAutostart
     $dock = New-PrismDock -Panel $panel
+    Add-Type -Path (Join-Path $src 'PrismWindowMotion.cs') -ReferencedAssemblies ([Windows.Threading.Dispatcher].Assembly.Location)
     $wall = New-PrismWallpaper -OnMediaError {
         param($message)
         $lastProject = $settings.ProjectPath
@@ -410,6 +412,14 @@ try {
         try { Set-PrismEnabled $true } catch { $script:notice = $_.Exception.Message }
     })
     $commandServer = New-PrismCommandServer
+    $motion = [CodexPrism.PrismWindowMotion]::new([Action]{
+        try {
+            if ($session -and $session.Active -and $session.TargetHandle -eq $motion.Target) {
+                [void]$session.Tick(100 - [int]$settings.Strength)
+            }
+            Update-PrismDock -Dock $dock -Target $motion.Target -Overlay $overlayHandle
+        } catch { Set-StatusText "移动窗口时同步失败。$($_.Exception.Message)" }
+    })
     $commandHandler = { param($request) Invoke-PrismPanelCommand $request }
     $frame = [Windows.Threading.DispatcherFrame]::new()
     $timer = [Windows.Threading.DispatcherTimer]::new()
@@ -426,7 +436,9 @@ try {
             Sync-Wallpaper
             $target = if ($session) { $session.TargetHandle } else { [IntPtr]::Zero }
             Update-PrismDock -Dock $dock -Target $target -Overlay $overlayHandle
+            $motion.Watch($dock.Target)
             Set-PrismDockTheme -Dock $dock -Material $settings.Material
+            Set-PrismPanelGlass -Dock $dock -Wallpaper $wall -Material $settings.Material -Playing $script:playing
             if ($script:dirty -and ([datetime]::UtcNow - $script:lastEdit).TotalMilliseconds -ge 600) {
                 $script:dirty = $false
                 try { Save-PrismSettings $settingsFile $settings } catch { $script:notice = "设置未能保存。$($_.Exception.Message)" }
@@ -441,6 +453,7 @@ try {
     [void][Windows.MessageBox]::Show($_.Exception.Message, 'Codex Wallpaper Prism', 'OK', 'Error')
 } finally {
     if ($timer) { $timer.Stop() }
+    if ($motion) { $motion.Dispose() }
     if ($commandServer) { Close-PrismCommandServer -Server $commandServer }
     if ($dock) { Close-PrismDock -Dock $dock }
     Close-EnginePlayer

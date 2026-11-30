@@ -14,8 +14,11 @@
   "src/PrismLibraryPicker.ps1",
   "src/PrismNative.cs",
   "src/PrismPanel.ps1",
+  "src/PrismPanelControls.xaml",
+  "src/PrismPanelGlass.ps1",
   "src/PrismSettings.ps1",
   "src/PrismWallpaper.ps1",
+  "src/PrismWindowMotion.cs",
   "src/engine/scanner.mjs",
   "src/engine/pkg-scene.mjs",
   "src/engine/mp4-vfs.mjs"

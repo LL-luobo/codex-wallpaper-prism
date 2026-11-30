@@ -1,5 +1,6 @@
 ﻿# Interactive controls are separate from the input-transparent wallpaper HWND.
 . (Join-Path $PSScriptRoot 'PrismDockTheme.ps1')
+. (Join-Path $PSScriptRoot 'PrismPanelGlass.ps1')
 
 function New-PrismDock {
     param([Parameter(Mandatory)]$Panel)
@@ -18,22 +19,13 @@ function New-PrismDock {
     $window.MinHeight = 0
     $window.Left = -32000
     $window.Top = -32000
-    $border = [Windows.Controls.Border]::new()
-    $border.Background = $window.Background
-    $border.BorderBrush = [Windows.Media.BrushConverter]::new().ConvertFromString('#697F74')
-    $border.BorderThickness = [Windows.Thickness]::new(1)
-    $border.CornerRadius = [Windows.CornerRadius]::new(12)
-    $content = $window.Content
-    $window.Content = $null
-    $border.Child = $content
-    $window.Content = $border
-    $window.Background = [Windows.Media.Brushes]::Transparent
+    $glass = New-PrismPanelGlass -Window $window
     $chipHandle = [Windows.Interop.WindowInteropHelper]::new($chip).EnsureHandle()
     $panelHandle = [Windows.Interop.WindowInteropHelper]::new($window).EnsureHandle()
     [CodexPrism.PrismDockNative]::Prepare($chipHandle, $true)
     [CodexPrism.PrismDockNative]::Prepare($panelHandle, $false)
     $dock = [pscustomobject]@{
-        Chip = $chip; Button = $chip.FindName('PrismEntry'); Panel = $Panel
+        Chip = $chip; Button = $chip.FindName('PrismEntry'); Panel = $Panel; Glass = $glass
         ChipHandle = $chipHandle; PanelHandle = $panelHandle; Target = [IntPtr]::Zero
         Requested = $false; Disposed = $false; FocusOnOpen = $false; Dialog = $null
         LastSearch = [datetime]::MinValue; SearchTarget = [IntPtr]::Zero
@@ -154,6 +146,7 @@ function Close-PrismDock {
     param([Parameter(Mandatory)]$Dock)
     if ($Dock.Disposed) { return }
     $Dock.Disposed = $true
+    $Dock.Glass.Crop.Visual = $null
     $Dock.Panel.Window.Close()
     $Dock.Chip.Close()
 }

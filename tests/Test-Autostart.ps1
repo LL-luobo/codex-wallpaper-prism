@@ -13,6 +13,21 @@ $startup = Join-Path $scratch 'Startup for test'
 $source = Join-Path $scratch ('Source ' + [char]0x5BC6)
 $argsForTest = @{ DataRoot = $data; StartupFolder = $startup }
 $utf8 = [Text.UTF8Encoding]::new($false)
+Add-Type -TypeDefinition @'
+using System;
+using System.IO;
+using System.Threading;
+public static class PrismStartupSharingTest {
+    public static void HoldAgainstRename(string path,int milliseconds) {
+        FileStream stream=File.Open(path,FileMode.Open,FileAccess.Read,FileShare.ReadWrite);
+        Thread releaser=new Thread(delegate() {
+            try { Thread.Sleep(milliseconds); } finally { stream.Dispose(); }
+        });
+        releaser.IsBackground=true;
+        releaser.Start();
+    }
+}
+'@
 try {
     [void][IO.Directory]::CreateDirectory((Join-Path $source 'scripts'))
     $entry = Join-Path $source 'Start-Prism.ps1'
@@ -35,6 +50,23 @@ try {
     $first = $repaired
 
     [IO.File]::WriteAllText($entry, $entryCode + "`n# v2", $utf8)
+    $attributes = [IO.File]::GetAttributes($first.ShortcutPath)
+    $originalHash = (Get-FileHash -LiteralPath $first.ShortcutPath).Hash
+    [IO.File]::SetAttributes($first.ShortcutPath,($attributes -bor [IO.FileAttributes]::ReadOnly))
+    try {
+        foreach ($enabled in $false,$true) {
+            $refused = $false
+            try { [void](Set-PrismAutostart @argsForTest -Enabled $enabled -SourceRoot $source) } catch { $refused = $true }
+            if (-not $refused -or (Get-FileHash -LiteralPath $first.ShortcutPath).Hash -ne $originalHash -or
+                -not ([IO.File]::GetAttributes($first.ShortcutPath) -band [IO.FileAttributes]::ReadOnly)) {
+                throw 'Updating or disabling must leave a read-only startup shortcut intact.'
+            }
+        }
+    } finally {
+        [IO.File]::SetAttributes($first.ShortcutPath,$attributes)
+    }
+    # Emulate Explorer or a scanner reading the shortcut without delete sharing.
+    [PrismStartupSharingTest]::HoldAgainstRename($first.ShortcutPath,650)
     [void](Set-PrismAutostart @argsForTest -Enabled $true -SourceRoot $source)
     $second = Get-PrismAutostartEntry @argsForTest
     if ($second.EntryPath -eq $first.EntryPath -or [IO.File]::ReadAllText($first.EntryPath) -ne $entryCode) {
@@ -72,7 +104,7 @@ try {
         try { [void](Set-PrismAutostart @argsForTest -Enabled $enabled -SourceRoot $moved) } catch { $refused = $true }
         if (-not $refused -or -not [IO.File]::Exists($second.ShortcutPath)) { throw 'Unrelated shortcut was not preserved.' }
     }
-    'PASS: stable runtime copy, repeat enable, atomic update, source relocation, disable and conflict handling.'
+    'PASS: stable runtime, repeat enable, atomic update through a sharing conflict, source relocation, disable, read-only and foreign shortcut handling.'
     if ($Launch) { 'PASS: Windows launched an isolated Startup shortcut with -Background from the relocated runtime.' }
 } finally {
     $resolved = [IO.Path]::GetFullPath($scratch)

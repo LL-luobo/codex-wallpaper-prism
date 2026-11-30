@@ -6,11 +6,12 @@ function Get-PrismAutostartEntry {
     )
     $path = Join-Path $StartupFolder 'Codex Wallpaper Prism (Background).lnk'
     if (-not [IO.File]::Exists($path)) { return }
+    $entry = [ordered]@{ Owned = $false; Ready = $false; ShortcutPath = $path; EntryPath = ''; LauncherPath = '' }
+    if ([IO.File]::GetAttributes($path) -band [IO.FileAttributes]::ReparsePoint) { return [pscustomobject]$entry }
     $shell = New-Object -ComObject WScript.Shell
     $shortcut = $null
     try {
         $shortcut = $shell.CreateShortcut($path)
-        $entry = [ordered]@{ Owned = $false; Ready = $false; ShortcutPath = $path; EntryPath = ''; LauncherPath = '' }
         $wscript = Join-Path ([Environment]::SystemDirectory) 'wscript.exe'
         if ($shortcut.Description -eq 'Codex Wallpaper Prism background startup' -and
             $shortcut.TargetPath -eq $wscript -and $shortcut.Arguments -match '^//B //NoLogo "([^"]+)"$') {
@@ -118,6 +119,49 @@ new ActiveXObject("Shell.Application").ShellExecute(exe, args, dir, "open", 0);
     } finally { $sha.Dispose() }
 }
 
+function Publish-PrismStartupShortcut {
+    param([string]$Staged, [string]$Destination, $Previous, [hashtable]$EntryArgs)
+    if (-not ('CodexPrism.StartupShortcut' -as [type])) {
+        Add-Type -TypeDefinition @'
+using System.Runtime.InteropServices;
+namespace CodexPrism {
+    public static class StartupShortcut {
+        [DllImport("kernel32.dll", CharSet=CharSet.Unicode, SetLastError=true, ExactSpelling=true)]
+        static extern bool MoveFileExW(string existing, string replacement, uint flags);
+        public static int Publish(string staged, string destination, bool replace) {
+            const uint ReplaceExisting=1, WriteThrough=8;
+            return MoveFileExW(staged, destination, WriteThrough | (replace ? ReplaceExisting : 0))
+                ? 0 : Marshal.GetLastWin32Error();
+        }
+    }
+}
+'@
+    }
+    $timer = [Diagnostics.Stopwatch]::StartNew()
+    while ($true) {
+        if ($Previous) {
+            # Revalidate ownership after a sharing conflict; an external writer may
+            # have replaced the old link while our same-user install lock was held.
+            $current = Get-PrismAutostartEntry @EntryArgs
+            if (-not $current -or -not $current.Owned -or $current.LauncherPath -ne $Previous.LauncherPath) {
+                throw 'The existing startup shortcut changed during the update.'
+            }
+            $flags = [IO.File]::GetAttributes($Destination)
+            if ($flags -band ([IO.FileAttributes]::ReadOnly -bor [IO.FileAttributes]::ReparsePoint)) {
+                throw 'The Prism startup shortcut is read-only or a reparse point.'
+            }
+        }
+        # A same-directory rename publishes the saved shortcut in one operation.
+        # Omit REPLACE_EXISTING on initial install so a name collision is preserved.
+        $errorCode = [CodexPrism.StartupShortcut]::Publish($Staged,$Destination,[bool]$Previous)
+        if ($errorCode -eq 0) { return }
+        if ($errorCode -notin 5,32,33 -or $timer.Elapsed.TotalSeconds -ge 3) {
+            throw [ComponentModel.Win32Exception]::new($errorCode)
+        }
+        Start-Sleep -Milliseconds 100
+    }
+}
+
 function Set-PrismAutostart {
     [CmdletBinding()]
     param(
@@ -152,20 +196,22 @@ function Set-PrismAutostart {
         [void][IO.Directory]::CreateDirectory($StartupFolder)
         $destination = Join-Path $StartupFolder 'Codex Wallpaper Prism (Background).lnk'
         $tempLink = Join-Path $StartupFolder (([guid]::NewGuid().ToString('N')) + '.lnk')
-        $shell = New-Object -ComObject WScript.Shell
-        $shortcut = $null
         try {
-            $shortcut = $shell.CreateShortcut($tempLink)
-            $shortcut.TargetPath = $wscript
-            $shortcut.Arguments = '//B //NoLogo "' + $launcher + '"'
-            $shortcut.WorkingDirectory = $folder
-            $shortcut.Description = 'Codex Wallpaper Prism background startup'
-            $shortcut.Save()
-            if ($previous) { [IO.File]::Replace($tempLink, $destination, [System.Management.Automation.Language.NullString]::Value) }
-            else { [IO.File]::Move($tempLink, $destination) }
+            $shell = New-Object -ComObject WScript.Shell
+            $shortcut = $null
+            try {
+                $shortcut = $shell.CreateShortcut($tempLink)
+                $shortcut.TargetPath = $wscript
+                $shortcut.Arguments = '//B //NoLogo "' + $launcher + '"'
+                $shortcut.WorkingDirectory = $folder
+                $shortcut.Description = 'Codex Wallpaper Prism background startup'
+                $shortcut.Save()
+            } finally {
+                if ($null -ne $shortcut) { [void][Runtime.InteropServices.Marshal]::FinalReleaseComObject($shortcut) }
+                [void][Runtime.InteropServices.Marshal]::FinalReleaseComObject($shell)
+            }
+            Publish-PrismStartupShortcut -Staged $tempLink -Destination $destination -Previous $previous -EntryArgs $entryArgs
         } finally {
-            if ($null -ne $shortcut) { [void][Runtime.InteropServices.Marshal]::FinalReleaseComObject($shortcut) }
-            [void][Runtime.InteropServices.Marshal]::FinalReleaseComObject($shell)
             if ([IO.File]::Exists($tempLink)) { [IO.File]::Delete($tempLink) }
         }
         return $true
