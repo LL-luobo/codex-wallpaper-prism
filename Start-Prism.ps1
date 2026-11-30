@@ -376,7 +376,8 @@ try {
     })
     $panel.Browse.Add_Click({
         try {
-            $file = Select-PrismWallpaperFile -Owner $panel.Window
+            $initialDirectory = if ($settings.Path -and [IO.File]::Exists($settings.Path)) { [IO.Path]::GetDirectoryName($settings.Path) }
+            $file = Select-PrismWallpaperFile -Owner $panel.Window -InitialDirectory $initialDirectory
             if ($file) { Select-WallpaperSource $file; Mark-SettingsChanged }
         } catch { $script:notice = $_.Exception.Message }
     })

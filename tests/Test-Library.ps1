@@ -84,7 +84,7 @@ try {
     $config.fixtureProfile.general.wallpaperconfig.selectedwallpapers.Monitor0.file = Join-Path $fixture 'outside.mp4'
     Write-TextFile $configPath ($config | ConvertTo-Json -Depth 7)
     Assert-Library ((Get-PrismCurrentWallpaperProject -SteamRoot $steam) -eq (Join-Path $workshop '101/project.json')) 'Invalid saved primary should fall back to a valid secondary project.'
-    Write-Output 'PASS: upstream library discovery, project types, packed web/scene, Unicode, missing entries, path fences and saved monitor selection.'
+    Write-Output 'PASS: system publisher validation with a foreign Security module, library discovery, project types, packed web/scene, Unicode, missing entries, path fences and saved monitor selection.'
 } finally {
     if ([IO.Directory]::Exists($fixture)) {
         $owned = [IO.DirectoryInfo]::new($fixture)

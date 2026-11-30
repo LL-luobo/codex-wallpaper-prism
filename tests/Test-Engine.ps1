@@ -93,9 +93,9 @@ if ($FirstVideoId -or $SceneId -or $SecondVideoId) {
         $items = @(Get-PrismLibraryItems)
         foreach ($id in $ids) {
             $kind = if ($id -eq $SceneId) { 'scene' } else { 'video' }
-            $matches = @($items | Where-Object { $_.WorkshopId -eq $id -and $_.Type -eq $kind })
-            if ($matches.Count -ne 1) { throw "Missing or ambiguous $kind Workshop item $id." }
-            Select-LibraryWallpaper $matches[0]
+            $matchingItems = @($items | Where-Object { $_.WorkshopId -eq $id -and $_.Type -eq $kind })
+            if ($matchingItems.Count -ne 1) { throw "Missing or ambiguous $kind Workshop item $id." }
+            Select-LibraryWallpaper $matchingItems[0]
             $deadline = [datetime]::UtcNow.AddSeconds(30)
             $previous = ''
             $advancing = $false
@@ -110,7 +110,7 @@ if ($FirstVideoId -or $SceneId -or $SecondVideoId) {
                     $previous = $fingerprint
                 }
             } until ($advancing -or [datetime]::UtcNow -ge $deadline)
-            if (-not $advancing -or $settings.ProjectPath -ne $matches[0].ProjectPath) { throw "Playback did not switch to $id. $script:notice" }
+            if (-not $advancing -or $settings.ProjectPath -ne $matchingItems[0].ProjectPath) { throw "Playback did not switch to $id. $script:notice" }
         }
     } finally {
         Close-EnginePlayer
