@@ -481,6 +481,44 @@ export async function discoverSteamWeEnvironment(opts = {}) {
   return inflightDiscovery;
 }
 
+// Workshop, user projects and bundled projects share one enumeration path for both hosts.
+function* enumerateSteamProjects(discovery) {
+  for (const [prefix, dirs] of [
+    ['ws', discovery.workshopDirs], ['my', discovery.myProjectsDirs], ['def', discovery.defaultProjectsDirs],
+  ]) {
+    for (const parent of dirs) {
+      let names;
+      try { names = readdirSync(parent); } catch { continue; }
+      for (const name of names) {
+        if (prefix === 'ws' && discovery.hiddenWorkshopIds.has(name)) continue;
+        const projectDir = join(parent, name);
+        const dir = safeLstat(projectDir);
+        if (!dir?.isDirectory() || dir.isSymbolicLink() || !isFileSafe(join(projectDir, 'project.json'))) continue;
+        const slug = name.toLowerCase().replace(/[^a-z0-9_-]+/g, '-');
+        const id = prefix === 'ws' ? 'ws-' + name
+          : prefix === 'my' ? 'my-' + slug + '-' + sha1Short(projectDir, 6)
+          : 'def-' + slug;
+        yield { id, source: prefix === 'ws' ? 'workshop' : 'default',
+          workshopId: prefix === 'ws' ? name : '', projectDir };
+      }
+    }
+  }
+}
+
+/** List native projects without sidecar media probing or disk cache writes. */
+export async function scanNativeWallpaperProjects({ steamRoot, workshopRoot } = {}) {
+  const discovery = workshopRoot
+    ? { workshopDirs: [resolve(workshopRoot)], myProjectsDirs: [], defaultProjectsDirs: [],
+      hiddenWorkshopIds: readHiddenWorkshopSet([workshopRoot]) }
+    : await discoverSteamWeEnvironment({ steamRoot });
+  const projects = [];
+  for (const { projectDir, workshopId } of enumerateSteamProjects(discovery)) {
+    const item = readNativeWallpaperProject(projectDir, workshopId ? 'workshop' : undefined, workshopId);
+    if (item) projects.push(item);
+  }
+  return projects.sort((a, b) => naturalCollator.compare(a.Title, b.Title) || a.Directory.localeCompare(b.Directory));
+}
+
 /** Read playlists defined in Wallpaper Engine's `wallpaper_engine/config.json` for first-run seeding. */
 export function readWePlaylists(weInstallDir) {
   if (!weInstallDir) return [];
@@ -879,6 +917,64 @@ export function loadWarmInventorySnapshot({
   }
 }
 
+// Keep catalog metadata usable without opening a scene package, decoding media, or launching an app.
+function readWeProjectEntry(projectDir, projectJsonPath) {
+  let projectObj;
+  try {
+    projectObj = parseLenientJson(readFileSync(projectJsonPath, 'utf8'));
+  } catch { return null; }
+  if (!projectObj || typeof projectObj !== 'object') return null;
+  const rawType = String(projectObj.type || '').trim().toLowerCase();
+  const rawFile = typeof projectObj.file === 'string' ? projectObj.file.trim() : '';
+  const fencedFile = rawFile ? resolveFencedPath(projectDir, rawFile) : null;
+  if (rawFile && !fencedFile && (rawFile.includes('..') || /^[a-zA-Z]:/.test(rawFile) || rawFile.startsWith('/'))) return null;
+  const previewAbs = (typeof projectObj.preview === 'string' && projectObj.preview.trim()
+    ? resolveFencedPath(projectDir, projectObj.preview.trim())
+    : null) || findFallbackPreview(projectDir);
+  return { projectObj, rawType, rawFile, fencedFile, previewAbs };
+}
+
+// Native Wallpaper Engine consumes the original project/scene, including packed web entries.
+export function readNativeWallpaperProject(projectDir, source, workshopId = '') {
+  const dir = safeLstat(projectDir);
+  if (!dir?.isDirectory() || dir.isSymbolicLink()) return null;
+  const manifest = resolveFencedPath(projectDir, 'project.json');
+  if (!manifest || !isFileSafe(manifest) || safeStat(manifest)?.size > 16 * 1024 * 1024) return null;
+  const entry = readWeProjectEntry(projectDir, manifest);
+  if (!entry) return null;
+  const { rawFile, rawType, projectObj, fencedFile, previewAbs } = entry;
+  if (!rawFile || /^[/\\]|:|(?:^|[/\\])\.\.(?:[/\\]|$)/.test(rawFile)) return null;
+  const ext = extname(rawFile).toLowerCase();
+  let kind = rawType.replace(/^wallpaper_/, '');
+  if (kind === 'app') kind = 'application';
+  if (!kind) {
+    if (VIDEO_EXTS.has(ext) || ['.avi', '.wmv', '.mpeg', '.mpg'].includes(ext)) kind = 'video';
+    else if (WEB_EXTS.has(ext)) kind = 'web';
+    else if (ext === '.json' || ext === '.pkg') kind = 'scene';
+    else if (ext === '.exe') kind = 'application';
+  }
+  const expected = kind === 'web' ? WEB_EXTS.has(ext) || ext === '.pkg'
+    : kind === 'scene' ? ['.json', '.pkg'].includes(ext)
+    : kind === 'video' ? VIDEO_EXTS.has(ext) || ['.avi', '.wmv', '.mpeg', '.mpg'].includes(ext)
+    : kind === 'application' && ext === '.exe';
+  if (!expected) return null;
+  let file = fencedFile && isFileSafe(fencedFile) ? fencedFile : '';
+  if (!file && (kind === 'scene' || kind === 'web')) {
+    const pkg = resolveFencedPath(projectDir, 'scene.pkg') || resolveFencedPath(projectDir, 'web.pkg');
+    if (pkg && isFileSafe(pkg)) file = pkg;
+  }
+  const parent = basename(dirname(projectDir)).toLowerCase();
+  const category = source || (parent === WE_APP_ID ? 'workshop' : parent === 'defaultprojects' ? 'builtin' : 'local');
+  const name = basename(projectDir);
+  const id = category === 'workshop' && /^\d+$/.test(workshopId || name) ? (workshopId || name) : '';
+  return {
+    Id: id || category + ':' + name, Title: String(projectObj.title || name).trim() || name,
+    Type: kind, Source: category, Directory: resolve(projectDir), ProjectPath: manifest, FilePath: file,
+    PreviewPath: previewAbs && isFileSafe(previewAbs) ? previewAbs : '', WorkshopId: id,
+    IsPacked: extname(file).toLowerCase() === '.pkg',
+  };
+}
+
 /** Parse a Wallpaper Engine project directory containing `project.json` into a raw library record. */
 function inspectWeProjectDir({
   id,
@@ -893,7 +989,6 @@ function inspectWeProjectDir({
   const projectJsonPath = resolveFencedPath(projectDir, 'project.json');
   if (!projectJsonPath) return null;
 
-  let projectObj;
   let projStat;
   try {
     projStat = statSync(projectJsonPath);
@@ -913,28 +1008,12 @@ function inspectWeProjectDir({
     }
   }
 
-  try {
-    projectObj = parseLenientJson(readFileSync(projectJsonPath, 'utf8'));
-  } catch {
-    return null;
-  }
-  if (!projectObj || typeof projectObj !== 'object') return null;
-
-  const rawType = String(projectObj.type || '').trim().toLowerCase();
+  const entry = readWeProjectEntry(projectDir, projectJsonPath);
+  if (!entry) return null;
+  const { projectObj, rawType, fencedFile, previewAbs } = entry;
   if (rawType === 'application' || rawType === 'wallpaper_application') {
     return null;
   }
-
-  const rawFile = typeof projectObj.file === 'string' ? projectObj.file.trim() : '';
-  const fencedFile = rawFile ? resolveFencedPath(projectDir, rawFile) : null;
-  // Security: if `project.file` was specified and attempted path traversal (`../`), fail closed!
-  if (rawFile && !fencedFile && (rawFile.includes('..') || /^[a-zA-Z]:/.test(rawFile) || rawFile.startsWith('/'))) {
-    return null;
-  }
-
-  const previewAbs = (typeof projectObj.preview === 'string' && projectObj.preview.trim()
-    ? resolveFencedPath(projectDir, projectObj.preview.trim())
-    : null) || findFallbackPreview(projectDir);
 
   const { slides, slideIntervalMs } = collectPresetSlides(projectDir, projectObj);
   const ext = fencedFile ? extname(fencedFile).toLowerCase() : '';
@@ -1348,77 +1427,12 @@ export async function scanWallpaperLibrary({
     } catch { /* ignore */ }
   }
 
-  // 2. Steam Workshop `431960`
-  for (const wsRoot of discovery.workshopDirs) {
-    let subdirs = [];
-    try { subdirs = readdirSync(wsRoot); } catch { continue; }
-    for (const sub of subdirs) {
-      if (discovery.hiddenWorkshopIds.has(sub)) continue;
-      const projDir = join(wsRoot, sub);
-      const lst = safeLstat(projDir);
-      if (!lst || !lst.isDirectory() || lst.isSymbolicLink()) continue;
-      if (!isFileSafe(join(projDir, 'project.json'))) continue;
-      const id = `ws-${sub}`;
-      if (seenIds.has(id)) continue;
-      seenIds.add(id);
-      tasks.push(() => inspectWeProjectDir({
-        id,
-        source: 'workshop',
-        workshopId: sub,
-        projectDir: projDir,
-        config,
-        cacheMap,
-        nextCacheMap,
-        forceRefresh: refresh,
-      }));
-    }
-  }
-
-  // 3. Wallpaper Engine `myprojects` & `defaultprojects`
-  for (const myRoot of discovery.myProjectsDirs) {
-    let subdirs = [];
-    try { subdirs = readdirSync(myRoot); } catch { continue; }
-    for (const sub of subdirs) {
-      const projDir = join(myRoot, sub);
-      const lst = safeLstat(projDir);
-      if (!lst || !lst.isDirectory() || lst.isSymbolicLink()) continue;
-      if (!isFileSafe(join(projDir, 'project.json'))) continue;
-      const id = `my-${sub.toLowerCase().replace(/[^a-z0-9_-]+/g, '-')}-${sha1Short(projDir, 6)}`;
-      if (seenIds.has(id)) continue;
-      seenIds.add(id);
-      tasks.push(() => inspectWeProjectDir({
-        id,
-        source: 'default',
-        projectDir: projDir,
-        config,
-        cacheMap,
-        nextCacheMap,
-        forceRefresh: refresh,
-      }));
-    }
-  }
-
-  for (const defRoot of discovery.defaultProjectsDirs) {
-    let subdirs = [];
-    try { subdirs = readdirSync(defRoot); } catch { continue; }
-    for (const sub of subdirs) {
-      const projDir = join(defRoot, sub);
-      const lst = safeLstat(projDir);
-      if (!lst || !lst.isDirectory() || lst.isSymbolicLink()) continue;
-      if (!isFileSafe(join(projDir, 'project.json'))) continue;
-      const id = `def-${sub.toLowerCase().replace(/[^a-z0-9_-]+/g, '-')}`;
-      if (seenIds.has(id)) continue;
-      seenIds.add(id);
-      tasks.push(() => inspectWeProjectDir({
-        id,
-        source: 'default',
-        projectDir: projDir,
-        config,
-        cacheMap,
-        nextCacheMap,
-        forceRefresh: refresh,
-      }));
-    }
+  for (const project of enumerateSteamProjects(discovery)) {
+    if (seenIds.has(project.id)) continue;
+    seenIds.add(project.id);
+    tasks.push(() => inspectWeProjectDir({
+      ...project, config, cacheMap, nextCacheMap, forceRefresh: refresh,
+    }));
   }
 
   // 4. Local Custom Folders (+ optional `%USERPROFILE%/Pictures/agy-wallpapers`)

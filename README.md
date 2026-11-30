@@ -1,5 +1,11 @@
 # Wallpaper Prism (`agy-wallpaper-prism`)
 
+## Codex 桌面版（Windows）
+
+双击 **Start-Prism.cmd**，在 **Wallpaper Engine 壁纸库** 中直接挑选 Steam 已下载的壁纸。首次启动优先使用 Wallpaper Engine 为主屏保存的壁纸。原项目的 Steam 扫描器负责查找创意工坊文件，Windows 显示层把动态画面和玻璃效果叠在 Codex 窗口上。[使用说明](docs/Codex-Windows.md)
+
+## 上游 Antigravity 版本
+
 > **Repository**: [https://github.com/azwosile/agy-wallpaper-prism](https://github.com/azwosile/agy-wallpaper-prism)  
 > **Version**: `2.4.1` · **Zero Agent Tokens** · **Zero `app.asar` Modification** · **License**: MIT
 

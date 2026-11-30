@@ -259,7 +259,13 @@ async function main() {
     const originUrl = execFileSync('git', ['remote', 'get-url', 'origin'], { cwd: REPO_ROOT, stdio: 'pipe' })
       .toString('utf8')
       .trim();
-    assert.equal(originUrl, 'https://github.com/azwosile/agy-wallpaper-prism.git');
+    const githubRepo = originUrl.match(
+      /^(?:https:\/\/github\.com\/|git@github\.com:|ssh:\/\/git@github\.com\/)([^/\s]+\/[^/\s]+?)(?:\.git)?\/?$/i,
+    )?.[1].toLowerCase();
+    assert.ok(
+      ['azwosile/agy-wallpaper-prism', 'll-luobo/codex-wallpaper-prism'].includes(githubRepo),
+      'Expected origin to point to the upstream or Codex adaptation on GitHub',
+    );
     const porcelain = execFileSync('git', ['status', '--porcelain'], { cwd: REPO_ROOT, stdio: 'pipe' })
       .toString('utf8')
       .trim();

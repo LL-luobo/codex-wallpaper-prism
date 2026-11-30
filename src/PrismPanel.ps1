@@ -1,0 +1,111 @@
+﻿function Select-PrismWallpaperFile {
+    param([System.Windows.Window]$Owner)
+
+    $dialog = New-Object Microsoft.Win32.OpenFileDialog
+    $dialog.Title = '选择壁纸'
+    $dialog.Filter = '支持的图片和视频|*.jpg;*.jpeg;*.png;*.bmp;*.tif;*.tiff;*.mp4;*.m4v;*.wmv;*.mov;*.webm|图片|*.jpg;*.jpeg;*.png;*.bmp;*.tif;*.tiff|视频|*.mp4;*.m4v;*.wmv;*.mov;*.webm'
+    $dialog.CheckFileExists = $true
+    $dialog.Multiselect = $false
+    $accepted = if ($Owner) { $dialog.ShowDialog($Owner) } else { $dialog.ShowDialog() }
+    if ($accepted) { return $dialog.FileName }
+}
+
+function New-PrismPanel {
+    $markup = @'
+<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Codex Wallpaper Prism" Width="476" Height="596" MinWidth="380" MinHeight="400"
+        WindowStartupLocation="CenterScreen" Background="#141A1C" Foreground="#F0F4F2"
+        FontFamily="Segoe UI, Microsoft YaHei UI" FontSize="14" UseLayoutRounding="True">
+    <Window.Resources>
+        <SolidColorBrush x:Key="Muted" Color="#B0C1BC"/>
+        <Style TargetType="Button">
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Foreground" Value="#F0F4F2"/>
+            <Setter Property="Background" Value="#293534"/>
+            <Setter Property="BorderBrush" Value="#455450"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="Padding" Value="13,7"/>
+            <Setter Property="MinHeight" Value="34"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Shell" Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="6" Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" RecognizesAccessKey="True"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Shell" Property="BorderBrush" Value="#ABF2CC"/></Trigger>
+                            <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Shell" Property="BorderBrush" Value="White"/></Trigger>
+                            <Trigger Property="IsPressed" Value="True"><Setter TargetName="Shell" Property="Opacity" Value="0.78"/></Trigger>
+                            <Trigger Property="IsEnabled" Value="False"><Setter TargetName="Shell" Property="Opacity" Value="0.48"/></Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style TargetType="Slider"><Setter Property="VerticalAlignment" Value="Center"/><Setter Property="IsMoveToPointEnabled" Value="True"/><Setter Property="IsSnapToTickEnabled" Value="True"/><Setter Property="TickFrequency" Value="1"/></Style>
+        <Style x:Key="Divider" TargetType="Border"><Setter Property="Height" Value="1"/><Setter Property="Background" Value="#33403E"/><Setter Property="Margin" Value="0,17,0,17"/></Style>
+    </Window.Resources>
+    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+        <StackPanel Margin="25,21,25,21">
+            <TextBlock Text="Wallpaper Prism" FontSize="26" FontWeight="SemiBold"/>
+            <TextBlock x:Name="Status" Text="已暂停" Margin="0,4,0,0" Foreground="{StaticResource Muted}" TextWrapping="Wrap"/>
+            <Border Style="{StaticResource Divider}"/>
+            <TextBlock Text="壁纸来源" FontSize="15" FontWeight="SemiBold"/>
+            <TextBlock x:Name="SourceLabel" Text="内置极光" TextTrimming="CharacterEllipsis" Margin="0,5,0,9" Foreground="{StaticResource Muted}"/>
+            <WrapPanel>
+                <Button x:Name="Library" Content="Wallpaper Engine 壁纸库" Margin="0,0,8,6" Background="#28453D" BorderBrush="#60977F"/>
+                <Button x:Name="CurrentWallpaper" Content="使用当前壁纸" ToolTip="读取 Wallpaper Engine 保存的当前壁纸，首选 Monitor0。" Margin="0,0,0,6"/>
+            </WrapPanel>
+            <WrapPanel><Button x:Name="Browse" Content="选择本地文件…" Margin="0,0,8,0"/><Button x:Name="BuiltIn" Content="内置极光"/></WrapPanel>
+            <Border Style="{StaticResource Divider}"/>
+            <Grid>
+                <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="136"/></Grid.ColumnDefinitions>
+                <TextBlock Text="玻璃预设" FontSize="15" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                <ComboBox x:Name="Preset" Grid.Column="1" Height="30" Padding="7,2" VerticalContentAlignment="Center" Foreground="#142421" AutomationProperties.Name="玻璃预设"/>
+            </Grid>
+            <Grid Margin="0,14,0,0">
+                <Grid.ColumnDefinitions><ColumnDefinition Width="86"/><ColumnDefinition/><ColumnDefinition Width="46"/></Grid.ColumnDefinitions>
+                <Grid.RowDefinitions><RowDefinition Height="32"/><RowDefinition Height="32"/></Grid.RowDefinitions>
+                <TextBlock Text="壁纸强度" VerticalAlignment="Center"/>
+                <Slider x:Name="Strength" Grid.Column="1" Minimum="3" Maximum="42" Value="20" AutomationProperties.Name="壁纸强度"/>
+                <TextBlock x:Name="StrengthDisplay" Grid.Column="2" Text="20%" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                <TextBlock Grid.Row="1" Text="壁纸模糊" VerticalAlignment="Center"/>
+                <Slider x:Name="Blur" Grid.Row="1" Grid.Column="1" Minimum="0" Maximum="32" Value="12" AutomationProperties.Name="壁纸模糊"/>
+                <TextBlock x:Name="BlurDisplay" Grid.Row="1" Grid.Column="2" Text="12" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+            </Grid>
+            <TextBlock Text="强度越高，壁纸越明显，Codex 里的文字也会变淡。" Margin="0,8,0,0" FontSize="12" TextWrapping="Wrap" Foreground="{StaticResource Muted}"/>
+            <Border Style="{StaticResource Divider}"/>
+            <WrapPanel>
+                <Button x:Name="Start" Content="启用壁纸" Background="#A8E8C9" Foreground="#12291E" BorderBrush="#A8E8C9" FontWeight="SemiBold" Margin="0,0,8,0"/>
+                <Button x:Name="Stop" Content="暂停并恢复外观"/>
+            </WrapPanel>
+        </StackPanel>
+    </ScrollViewer>
+</Window>
+'@
+    $window = [Windows.Markup.XamlReader]::Parse($markup)
+    $panel = [ordered]@{ Window = $window }
+    foreach ($name in 'Start','Stop','BuiltIn','Browse','Library','CurrentWallpaper','Preset','Strength','Blur','SourceLabel','Status') {
+        $panel[$name] = $window.FindName($name)
+    }
+    foreach ($name in 'Crisp','Crystal','Focus') {
+        [void]$panel.Preset.Items.Add($name)
+    }
+    $panel.Preset.SelectedIndex = 1
+
+    $strengthDisplay = $window.FindName('StrengthDisplay')
+    $blurDisplay = $window.FindName('BlurDisplay')
+    $panel.Strength.Add_ValueChanged({
+        param($sender, $eventArgs)
+        $strengthDisplay.Text = ('{0:0}%' -f $eventArgs.NewValue)
+    }.GetNewClosure())
+    $panel.Blur.Add_ValueChanged({
+        param($sender, $eventArgs)
+        $blurDisplay.Text = ('{0:0}' -f $eventArgs.NewValue)
+    }.GetNewClosure())
+    return [pscustomobject]$panel
+}

@@ -1,0 +1,42 @@
+# Codex Wallpaper Prism
+
+直接在 Windows 版 Codex 桌面窗口里播放已下载的 Wallpaper Engine 壁纸。首次启动会读取 Wallpaper Engine 为主屏保存的本地项目。之后可以从创意工坊库里选择其他壁纸，壁纸文件留在原来的 Steam 目录。
+
+## 使用
+
+1. 打开 Windows Microsoft Store 版 Codex。播放 **场景** 或 **网页** 壁纸时，请同时运行 Steam 安装的 Wallpaper Engine。
+2. 克隆仓库或解压完整项目，双击根目录的 **Start-Prism.cmd**。扫描器需要 Node.js 22 或更高版本，窗口层使用系统的 Windows PowerShell 5.1 和 .NET Framework/WPF。
+3. 点 **Wallpaper Engine 壁纸库**，按标题或创意工坊 ID 搜索，选中壁纸并确认。库中也会列出 Wallpaper Engine 自带的项目。Steam 库在自定义位置时，可以手动选择 `steamapps\workshop\content\431960`。**使用当前壁纸**会重新读取 Wallpaper Engine 为 Monitor0 保存的项目。有多个屏幕时，也可以在库里单独选另一张。
+4. 选择 **Crisp**（清透）、**Crystal**（水晶）或 **Focus**（专注）。**壁纸强度**控制画面与 Codex 的混合比例，**壁纸模糊**只调节壁纸图像。阅读浅色文字时可以降低强度。
+5. 最小化控制面板可继续使用。再次双击启动器可找回面板。**暂停并恢复外观**可暂时关闭效果，关闭面板会退出程序。
+
+## 实现与范围
+
+此仓库直接在 [原版 Wallpaper Prism](https://github.com/azwosile/agy-wallpaper-prism) 的代码和 Git 历史上开发。Codex 与 Antigravity 共用 `src/engine/scanner.mjs` 中的 Steam 库发现与项目读取逻辑。Codex 的 Windows 显示层根据应用包标识找到窗口，叠加可穿透点击的玻璃图层。输入、滚动和文本选择仍由 Codex 接收。
+
+| 壁纸类型 | 播放方式 |
+| --- | --- |
+| 视频 | 优先由 Windows 直接播放原视频，静音循环。其他容器或系统无法解码的创意工坊视频交给正在运行的 Wallpaper Engine 播放。 |
+| 场景（含 `scene.pkg`）、网页 | 由 Wallpaper Engine 独立播放窗口实时渲染，Codex 端以 1280 × 720、最高约 24 帧/秒混合显示。切换项目或退出时，适配器会关闭自己创建的播放器。[官方命令说明](https://help.wallpaperengine.io/en/functionality/cli.html) |
+| 应用程序 | 在库内标记为不可播放。 |
+
+控制面板也支持单独选本地图片、视频或内置极光。玻璃反光、边缘高光和壁纸模糊作用于整窗，文字对比度会随壁纸强度变化。本版没有逐气泡磨砂或网页壁纸鼠标交互。
+
+其他应用遮住 Codex 时，图层跟随 Codex 的窗口顺序。最小化 Codex 或切换到没有 Codex 窗口的虚拟桌面时，图层隐藏并暂停播放。「始终置顶」模式需要先关闭。
+
+控制面板保存偏好到 `%LOCALAPPDATA%\CodexWallpaperPrism\settings.json`。所选媒体留在原位置。启动器以当前用户权限运行，仅为本次 PowerShell 进程指定脚本执行策略。关闭程序即恢复原貌，无需重启 Codex。
+
+## 检查与测试
+
+在项目目录打开 PowerShell，运行以下命令。第一条只报告检测到的 Codex 窗口。功能测试请在关闭控制面板后运行。
+
+```powershell
+powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\Start-Prism.ps1 -Check
+powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\tests\Test-Prism.ps1
+powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\tests\Test-Controls.ps1
+powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\tests\Test-Library.ps1
+```
+
+`Test-Prism.ps1 -VideoSample 'C:\media\sample.mp4'` 可验证系统解码、静音和循环。`Test-Controls.ps1 -Workshop` 会用真实控制面板查找、选中并记住一张已下载的视频壁纸。`Test-Engine.ps1 -ProjectPath '…\project.json'` 会验证 Wallpaper Engine 输出了不同的实时帧、独立播放器关闭且桌面分配得到保留。
+
+若要测试实际桌面合成，请让 Codex 窗口至少部分可见，从后台运行 `tests\Test-LiveWindow.ps1 -RequireVisibleSamples`。测试会短暂显示两种色调，检查窗口焦点、点击穿透及关闭后的外观。
