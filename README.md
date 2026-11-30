@@ -6,15 +6,18 @@
 
 ## 效果预览
 
-同一张示例壁纸「暮色群山」，分别搭配深色和浅色设置面板。面板对下方的壁纸做磨砂处理，文字和滑杆保持清晰。
+下面三张图取自本机 Wallpaper Engine 已下载作品的播放画面，搭配 Prism 实际渲染的设置面板。点击图片可查看原图。
 
-| 深色面板 | 浅色面板 |
+**初秋，在便利店不期而遇 · 水晶**
+
+枫叶的暖橙色透进浅色面板。壁纸强度 20%，背景模糊 12。[创意工坊作品](https://steamcommunity.com/sharedfiles/filedetails/?id=3031631467)
+
+[![秋日便利店前的枫树，右侧是浅色水晶设置面板](docs/codex-glass-panel-light.png)](docs/codex-glass-panel-light.png)
+
+| 海的眼睛 · 虹彩棱镜 | 夏天森林 · 雾面磨砂 |
 | --- | --- |
-| ![深色玻璃设置面板，虹彩棱镜预设](docs/codex-glass-panel.png) | ![浅色玻璃设置面板，虹彩棱镜预设](docs/codex-glass-panel-light.png) |
-
-七种预设包括清透、水晶、专注、雾面磨砂、虹彩棱镜、烟色玻璃和长虹竖纹。下图用同一张内置极光壁纸和同一示例界面，对比后四种预设。
-
-![雾面磨砂、虹彩棱镜、烟色玻璃和长虹竖纹的效果对比](docs/glass-materials.png)
+| [![海底鱼群穿过蓝色光束，右侧面板泛着青紫色反光](docs/codex-glass-panel.png)](docs/codex-glass-panel.png) | [![从树下仰望绿色树冠，枝叶的颜色透过磨砂面板](docs/codex-glass-forest.png)](docs/codex-glass-forest.png) |
+| 壁纸强度 28%，背景模糊 4。[创意工坊作品](https://steamcommunity.com/sharedfiles/filedetails/?id=2269991741) | 壁纸强度 24%，背景模糊 20。[创意工坊作品](https://steamcommunity.com/sharedfiles/filedetails/?id=3652831267) |
 
 ## 安装与首次使用
 
@@ -24,6 +27,13 @@
 2. 在 Codex 打开 **自定义 → 插件 → 添加 → 上传插件压缩包**，选择下载的 ZIP 并启用 **Wallpaper Prism**。
 3. 在 Codex 对话中选择 **Wallpaper Prism**，输入「打开壁纸设置」。首次连接时，插件会尝试读取 Wallpaper Engine 保存的当前壁纸。之后会恢复你上次在 Prism 里选的壁纸。
 4. 想让壁纸随 Codex 一起出现，在面板里勾选 **打开 Codex 时自动显示壁纸**。登录 Windows 后，后台会等待 Codex 打开。平时收起设置或按 `Esc`，壁纸会继续播放。
+
+<details>
+<summary>查看「上传插件压缩包」在 Codex 里的位置</summary>
+
+![Codex 的插件页，右上角「添加」菜单中已高亮「上传插件压缩包」](docs/codex-plugin-import.png)
+
+</details>
 
 **更新已有插件。** 在原面板点 **退出后台**（1.0 版直接关闭独立控制台），然后进入 **Wallpaper Prism → … → 上传新版本**，选择新版 ZIP。重新打开壁纸设置即可读取原来的偏好。如果之前启用过自动启动，可在新版插件对话中说「让壁纸随 Codex 自动启动」，更新本机的启动副本。
 
@@ -36,6 +46,13 @@
 | 使用本地素材 | 点 **本地文件…** 选择图片或视频，也可以直接选 **内置极光**。 |
 | 调整对话的可读性 | 先选 **玻璃预设**，再调 **壁纸强度** 和 **背景模糊**。降低强度会让文字更突出，手动调整会保留当前玻璃材质。 |
 | 暂时恢复 Codex 原有外观 | 点 **暂停壁纸**。需要时从同一面板点 **启用壁纸** 恢复。 |
+
+<details>
+<summary>查看如何在本地壁纸库里选中《夏天森林》</summary>
+
+![本地壁纸库中选中了《夏天森林》，右侧显示封面和「使用此壁纸」按钮](docs/wallpaper-engine-library.png)
+
+</details>
 
 视频壁纸优先由 Windows 静音循环播放。场景、网页以及部分需要额外解码的视频由 Wallpaper Engine 渲染，使用这几类壁纸时请保持 Wallpaper Engine 运行。应用程序类型的项目仅在库中列出。
 

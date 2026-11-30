@@ -18,7 +18,7 @@
 
 适用于 Windows Microsoft Store 版 Codex。窗口层使用系统自带的 Windows PowerShell 5.1 和 .NET Framework/WPF。扫描 Steam 库需要 Node.js 22 或更高版本。播放场景和网页壁纸时，请同时运行 Wallpaper Engine。
 
-![玻璃设置面板在示例壁纸上的实际渲染效果](codex-glass-panel.png)
+![《海的眼睛》播放画面上的虹彩棱镜设置面板](codex-glass-panel.png)
 
 ## 实现与范围
 
